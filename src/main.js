@@ -1,6 +1,6 @@
 import "./styles.css";
 import "./typography.css";
-import { BLOG_TYPES, CATEGORY_SUGGESTIONS, CONTENT_FORMATS, DEFAULT_OWNER, DISMISS_KEY, MARKETING_CHANNELS, PLATFORM_SUGGESTIONS, PRIORITIES, PUBLISHING_STATUSES, SESSION_KEY, STATUSES, UI_KEY, VERTICAL_TEMPLATES } from "./config.js";
+import { BLOG_TYPES, CATEGORY_SUGGESTIONS, CONTENT_FORMATS, DEFAULT_OWNER, DISMISS_KEY, MARKETING_CHANNELS, PLATFORM_SUGGESTIONS, PRIORITIES, PUBLISHING_ACCOUNTS, PUBLISHING_STATUSES, SESSION_KEY, STATUSES, UI_KEY, VERTICAL_TEMPLATES } from "./config.js";
 import { daysInMonth, endOfWeek, firstOfMonth, lastOfMonth, monthTitle, niceDate, parseDate, shiftDate, shiftMonth, startOfWeek, today, weekDay } from "./dates.js";
 import { addActivity, carryForward, createBackup, deleteActivity, getSchedule, isFollowUpDue, loadDemoData, progress, restoreBackup, save, state, statusOf, syncRecurrences, uid, updateActivity } from "./store.js";
 
@@ -564,14 +564,6 @@ function showDataTools() {
   });
 }
 
-function recommendContentFormat(channels, objective) {
-  if (channels.includes("Blogs")) return "Blog";
-  if (channels.includes("YouTube")) return "Video";
-  if (["Engagement", "Community Building", "Employer Branding"].includes(objective) && channels.some((channel) => ["Instagram", "Facebook"].includes(channel))) return "Reel";
-  if (["Education", "Brand Authority", "Social Proof"].includes(objective)) return "Carousel";
-  return "Social post";
-}
-
 function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   const activity = id ? state.activities.find((item) => item.id === id) : null;
   const schedule = getSchedule(activity);
@@ -582,29 +574,43 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   const initialActivityType = activity?.activityType || Object.keys(state.activityTemplates)[0];
   const activityTypes = Array.from(new Set([...Object.keys(state.activityTemplates), ...(activity?.activityType ? [activity.activityType] : [])]));
   let draftTargets = activity ? activity.publicationTargets.map((target) => ({ ...target })) : (context.type === "channel" ? [{ channel: context.row, status: "Draft" }] : []);
+  const websiteTarget = draftTargets.find((target) => target.channel === "Website");
+  if (websiteTarget && !websiteTarget.destination && activity?.blogType) websiteTarget.destination = activity.blogType;
   const initialObjective = activity?.category || state.contentObjectives[0];
   const contentObjectiveOptions = Array.from(new Set([...state.contentObjectives, ...(activity?.category ? [activity.category] : [])]));
-  const inferredFormat = recommendContentFormat(draftTargets.map((target) => target.channel), initialObjective);
-  let selectedFormat = activity?.contentFormat || inferredFormat;
-  let formatManuallyChanged = Boolean(activity?.contentFormat);
+  let selectedFormat = activity?.contentFormat || CONTENT_FORMATS[0];
+  const contentFormatOptions = Array.from(new Set([...CONTENT_FORMATS, ...(activity?.contentFormat ? [activity.contentFormat] : [])]));
   const initialTemplate = isContent ? state.contentTemplates[selectedFormat] : state.activityTemplates[initialActivityType];
   let draftItems = activity ? activity.items.map((item) => ({ ...item })) : (initialTemplate || []).map((label) => ({ id: uid(), label, done: false }));
   const recurrenceFrequency = schedule?.frequency || "none";
   const recurringWeekdays = schedule?.weekdays || [];
-  const recurrenceFields = `<div class="recurrence-grid"><label class="field">Repeat<select id="recurrenceFrequency"><option value="none" ${recurrenceFrequency === "none" ? "selected" : ""}>Does not repeat</option><option value="weekly" ${recurrenceFrequency === "weekly" ? "selected" : ""}>Weekly</option><option value="monthly" ${recurrenceFrequency === "monthly" ? "selected" : ""}>Monthly</option><option value="weekdays" ${recurrenceFrequency === "weekdays" ? "selected" : ""}>Specific weekdays</option></select></label><label class="field">End date (optional)<input id="recurrenceUntil" type="date" value="${schedule?.until || ""}"/></label>${schedule ? `<label class="field">Apply changes<select id="editScope"><option value="occurrence">This occurrence only</option><option value="series">This and future schedule</option></select></label>` : ""}</div><div class="weekday-picker ${recurrenceFrequency === "weekdays" ? "" : "hidden"}" id="weekdayPicker">${[[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]].map(([value,label]) => `<label><input type="checkbox" value="${value}" ${recurringWeekdays.includes(value) ? "checked" : ""}/><span>${label}</span></label>`).join("")}</div>`;
+  const recurrenceFields = `<div class="recurrence-grid"><label class="field">Recurrence<select id="recurrenceFrequency"><option value="none" ${recurrenceFrequency === "none" ? "selected" : ""}>None</option><option value="weekly" ${recurrenceFrequency === "weekly" ? "selected" : ""}>Weekly</option><option value="monthly" ${recurrenceFrequency === "monthly" ? "selected" : ""}>Monthly</option><option value="weekdays" ${recurrenceFrequency === "weekdays" ? "selected" : ""}>Custom</option></select></label><label class="field">End date <span class="field-help">Optional</span><input id="recurrenceUntil" type="date" value="${schedule?.until || ""}"/></label>${schedule ? `<label class="field">Apply changes<select id="editScope"><option value="occurrence">This occurrence only</option><option value="series">This and future schedule</option></select></label>` : ""}</div><div class="weekday-picker ${recurrenceFrequency === "weekdays" ? "" : "hidden"}" id="weekdayPicker">${[[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]].map(([value,label]) => `<label><input type="checkbox" value="${value}" ${recurringWeekdays.includes(value) ? "checked" : ""}/><span>${label}</span></label>`).join("")}</div>`;
+
+  const contentForm = `<div class="content-step-indicator" aria-label="Content planning progress"><span class="active" data-step-dot="1"><i>1</i>Content details</span><b></b><span data-step-dot="2"><i>2</i>Publishing settings</span></div>
+    <section class="content-form-step active" data-content-step="1">
+      <div class="content-step-heading"><span>Step 1 of 2</span><h3>Content Details</h3><p>Define what you are publishing and when it should go live.</p></div>
+      <div class="content-step-grid">
+        <label class="field span-2">Content topic<input id="activityTopic" required maxlength="120" placeholder="What is this content about?" value="${escapeHtml(activity?.topic || (activity?.title === "Untitled content" ? "" : activity?.title || ""))}"/></label>
+        <label class="field">Content type<select id="contentFormat">${contentFormatOptions.map((format) => `<option ${selectedFormat === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>
+        <label class="field">Content objective<select id="activityCategory">${contentObjectiveOptions.map((objective) => `<option ${initialObjective === objective ? "selected" : ""}>${escapeHtml(objective)}</option>`).join("")}</select></label>
+        <label class="field span-2 compact-date-field">Publishing date<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label>
+      </div>
+    </section>
+    <section class="content-form-step" data-content-step="2">
+      <div class="content-step-heading"><span>Step 2 of 2</span><h3>Publishing Settings</h3><p>Choose destinations, accounts, and an optional publishing rhythm.</p></div>
+      <section class="publishing-step-section" id="publishingSection"><div class="section-title"><h3>Publishing channels</h3><span>Select one or more destinations</span></div><div class="publishing-editor channel-picker" id="publishingEditor"></div><p class="form-error hidden" id="publishingError"></p></section>
+      <section class="recurrence-step-section"><div class="section-title"><h3>Recurrence</h3><span>Optional</span></div>${recurrenceFields}</section>
+    </section>`;
+
+  const activityForm = `<label class="field span-2">Activity title<input id="activityTitle" required maxlength="120" placeholder="What needs to happen?" value="${escapeHtml(activity?.title || "")}"/></label>${fieldSelect("Business development vertical", "activityVertical", state.verticals, initialVertical, "Add new vertical…")}<label class="field">Activity type<select id="activityType">${activityTypes.map((type) => `<option ${initialActivityType === type ? "selected" : ""}>${escapeHtml(type)}</option>`).join("")}</select></label>${fieldSelect("Assigned person", "activityOwner", state.team, activity?.owner || DEFAULT_OWNER, "Add new person…")}
+    <label class="field">Date<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label><label class="field">Time (optional)<input id="activityTime" type="time" value="${escapeHtml(activity?.time || "")}"/></label>
+    <label class="field">Priority<select id="activityPriority">${PRIORITIES.map((priority) => `<option ${activity?.priority === priority || (!activity && priority === "Medium") ? "selected" : ""}>${priority}</option>`).join("")}</select></label>
+    <label class="field span-2">Description<textarea id="additionalDetails" rows="3" placeholder="Purpose, context or expected outcome">${escapeHtml(activity?.additionalDetails || "")}</textarea></label><div class="relevant-fields span-2" id="relevantFields"><label class="field" data-context="contact">Contact details<input id="contactDetails" placeholder="Name, company, phone or email" value="${escapeHtml(activity?.contactDetails || activity?.platform || "")}"/></label><label class="field" data-context="meeting">Meeting link<input id="meetingLink" type="url" placeholder="https://…" value="${escapeHtml(activity?.meetingLink || "")}"/></label><label class="field" data-context="location">Location<input id="activityLocation" placeholder="Address or venue" value="${escapeHtml(activity?.location || "")}"/></label></div>
+    <details class="additional-details more-options span-2" ${editing && (schedule || activity.items.length) ? "open" : ""}><summary><span><strong>More Options</strong><small>Recurrence and checklist</small></span><i>⌄</i></summary><div class="additional-details-grid"><section class="form-section span-2"><div class="section-title"><h3>Recurrence</h3><span>Fresh checklist for every occurrence</span></div>${recurrenceFields}</section><section class="form-section span-2 production-checklist"><div class="section-title checklist-heading"><div><h3>Activity checklist</h3><small>Automatically loaded from the selected activity type; edit any step.</small></div><span id="stepCount"></span></div><div id="checklistEditor"></div><button class="new-check" id="addChecklistItem" type="button">＋ Add checklist step</button></section></div></details>`;
 
   openModal(`<article class="modal form-modal wide-form contextual-form" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">${editing ? "Edit plan" : "New plan"}</div><h2>${editing ? `Update ${isContent ? "content" : "activity"}` : isContent ? "Plan Content" : "Plan an Activity"}</h2></div><button class="close-button" data-close>×</button></header>
-    <form class="form activity-form simplified-form" id="activityForm">
-      ${isContent ? `<label class="field span-2">Content topic<input id="activityTopic" required maxlength="120" placeholder="What is this content about?" value="${escapeHtml(activity?.topic || (activity?.title === "Untitled content" ? "" : activity?.title || ""))}"/></label><label class="field">Content objective<select id="activityCategory">${contentObjectiveOptions.map((objective) => `<option ${initialObjective === objective ? "selected" : ""}>${escapeHtml(objective)}</option>`).join("")}</select></label>` : `<label class="field span-2">Activity title<input id="activityTitle" required maxlength="120" placeholder="What needs to happen?" value="${escapeHtml(activity?.title || "")}"/></label>${fieldSelect("Business development vertical", "activityVertical", state.verticals, initialVertical, "Add new vertical…")}<label class="field">Activity type<select id="activityType">${activityTypes.map((type) => `<option ${initialActivityType === type ? "selected" : ""}>${escapeHtml(type)}</option>`).join("")}</select></label>${fieldSelect("Assigned person", "activityOwner", state.team, activity?.owner || DEFAULT_OWNER, "Add new person…")}`}
-      <label class="field">${isContent ? "Publishing date" : "Date"}<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label>
-      ${isContent ? "" : `<label class="field">Time (optional)<input id="activityTime" type="time" value="${escapeHtml(activity?.time || "")}"/></label>`}
-      <label class="field">Priority<select id="activityPriority">${PRIORITIES.map((priority) => `<option ${activity?.priority === priority || (!activity && priority === "Medium") ? "selected" : ""}>${priority}</option>`).join("")}</select></label>
-      ${isContent ? `<section class="form-section span-2" id="publishingSection"><div class="section-title"><h3>Publishing channels</h3><span>Each selected channel starts in Draft.</span></div><div class="publishing-editor channel-picker" id="publishingEditor"></div></section><section class="form-section span-2"><div class="section-title"><h3>Recurrence</h3><span>Repeats the publishing schedule with an empty topic and fresh progress.</span></div>${recurrenceFields}</section>` : `<label class="field span-2">Description<textarea id="additionalDetails" rows="3" placeholder="Purpose, context or expected outcome">${escapeHtml(activity?.additionalDetails || "")}</textarea></label><div class="relevant-fields span-2" id="relevantFields"><label class="field" data-context="contact">Contact details<input id="contactDetails" placeholder="Name, company, phone or email" value="${escapeHtml(activity?.contactDetails || activity?.platform || "")}"/></label><label class="field" data-context="meeting">Meeting link<input id="meetingLink" type="url" placeholder="https://…" value="${escapeHtml(activity?.meetingLink || "")}"/></label><label class="field" data-context="location">Location<input id="activityLocation" placeholder="Address or venue" value="${escapeHtml(activity?.location || "")}"/></label></div>`}
-      <details class="additional-details more-options span-2" ${editing && (schedule || activity.items.length) ? "open" : ""}><summary><span><strong>More Options</strong><small>${isContent ? "Format recommendation and production checklist" : "Recurrence and checklist"}</small></span><i>⌄</i></summary><div class="additional-details-grid">
-        ${isContent ? `<label class="field span-2">Content format <span class="field-help" id="formatRecommendation">Recommended from objective and channels</span><select id="contentFormat">${CONTENT_FORMATS.map((format) => `<option ${selectedFormat === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>` : `<section class="form-section span-2"><div class="section-title"><h3>Recurrence</h3><span>Fresh checklist for every occurrence</span></div>${recurrenceFields}</section>`}
-        <section class="form-section span-2 production-checklist"><div class="section-title checklist-heading"><div><h3>${isContent ? "Production checklist" : "Activity checklist"}</h3><small>Automatically loaded from the selected ${isContent ? "format" : "activity type"}; edit any step.</small></div><span id="stepCount"></span></div><div id="checklistEditor"></div><button class="new-check" id="addChecklistItem" type="button">＋ Add checklist step</button></section>
-      </div></details>
-      <div class="form-actions span-2"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">${editing ? "Save changes" : isContent ? "Plan content" : "Plan activity"}</button></div>
+    <form class="form activity-form simplified-form ${isContent ? "content-two-step-form" : ""}" id="activityForm">${isContent ? contentForm : activityForm}
+      <div class="form-actions span-2 ${isContent ? "content-step-actions" : ""}">${isContent ? `<button class="button" type="button" data-close>Cancel</button><button class="button primary" id="continueContent" type="button">Continue</button><button class="button hidden" id="backContent" type="button">Back</button><button class="button primary hidden" id="saveContent" type="submit">${editing ? "Save changes" : "Plan content"}</button>` : `<button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">${editing ? "Save changes" : "Plan activity"}</button>`}</div>
     </form></article>`);
 
   const recurrenceSelect = overlay.querySelector("#recurrenceFrequency");
@@ -621,6 +627,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   const getOwner = isContent ? () => activity?.owner || state.profile.name || DEFAULT_OWNER : setupCustomSelect(overlay.querySelector("#activityOwner"));
 
   function drawChecklist() {
+    if (!checklistEditor) return;
     overlay.querySelector("#stepCount").textContent = `${draftItems.length} steps`;
     checklistEditor.innerHTML = draftItems.map((item, index) => `<div class="check-edit"><span>${index + 1}</span><input data-check-input="${index}" value="${escapeHtml(item.label)}"/><button data-remove-check="${index}" type="button">×</button></div>`).join("");
     checklistEditor.querySelectorAll("[data-check-input]").forEach((input) => input.addEventListener("input", () => { draftItems[Number(input.dataset.checkInput)].label = input.value; }));
@@ -632,18 +639,34 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
     draftItems = template.map((label) => ({ id: uid(), label, done: false }));
     drawChecklist();
   }
-  function applyRecommendation() {
-    if (!isContent || formatManuallyChanged) return;
-    const objective = overlay.querySelector("#activityCategory").value;
-    selectedFormat = recommendContentFormat(draftTargets.map((target) => target.channel), objective);
-    overlay.querySelector("#contentFormat").value = selectedFormat;
-    overlay.querySelector("#formatRecommendation").textContent = `Recommended: ${selectedFormat}`;
-    loadTemplate(selectedFormat, true);
-  }
   function drawPublishing() {
     if (!publishingEditor) return;
-    publishingEditor.innerHTML = MARKETING_CHANNELS.map((channel) => { const selected = draftTargets.some((item) => item.channel === channel); return `<label class="publish-channel ${selected ? "selected" : ""}"><input type="checkbox" data-publish-channel="${escapeHtml(channel)}" ${selected ? "checked" : ""}/><span>${escapeHtml(channel)}</span></label>`; }).join("");
-    publishingEditor.querySelectorAll("[data-publish-channel]").forEach((input) => input.addEventListener("change", () => { if (input.checked) draftTargets.push({ channel: input.dataset.publishChannel, status: "Draft" }); else draftTargets = draftTargets.filter((item) => item.channel !== input.dataset.publishChannel); drawPublishing(); applyRecommendation(); }));
+    publishingEditor.innerHTML = MARKETING_CHANNELS.map((channel) => {
+      const target = draftTargets.find((item) => item.channel === channel);
+      const accountOptions = PUBLISHING_ACCOUNTS[channel] || [];
+      const settings = !target ? "" : channel === "Website"
+        ? `<label class="website-destination">Website destination<select data-website-destination><option value="">Select a destination</option>${BLOG_TYPES.map((destination) => `<option value="${escapeHtml(destination)}" ${target.destination === destination || (!target.destination && activity?.blogType === destination) ? "selected" : ""}>${escapeHtml(destination)}</option>`).join("")}</select></label>`
+        : `<div class="channel-accounts"><span>Connected accounts</span>${accountOptions.map((account) => `<label><input type="checkbox" data-publish-account="${escapeHtml(channel)}" value="${escapeHtml(account)}" ${(target.accounts || []).includes(account) ? "checked" : ""}/><i>${escapeHtml(account.charAt(0))}</i><strong>${escapeHtml(account)}</strong></label>`).join("")}</div>`;
+      return `<div class="publish-channel-card ${target ? "selected" : ""}"><label class="publish-channel"><input type="checkbox" data-publish-channel="${escapeHtml(channel)}" ${target ? "checked" : ""}/><span>${escapeHtml(channel)}</span></label>${settings}</div>`;
+    }).join("");
+    publishingEditor.querySelectorAll("[data-publish-channel]").forEach((input) => input.addEventListener("change", () => {
+      const channel = input.dataset.publishChannel;
+      if (input.checked) draftTargets.push({ channel, status: "Draft", accounts: [], destination: "" });
+      else draftTargets = draftTargets.filter((item) => item.channel !== channel);
+      overlay.querySelector("#publishingError").classList.add("hidden");
+      drawPublishing();
+    }));
+    publishingEditor.querySelectorAll("[data-publish-account]").forEach((input) => input.addEventListener("change", () => {
+      const target = draftTargets.find((item) => item.channel === input.dataset.publishAccount);
+      if (!target) return;
+      target.accounts = input.checked ? Array.from(new Set([...(target.accounts || []), input.value])) : (target.accounts || []).filter((account) => account !== input.value);
+      overlay.querySelector("#publishingError").classList.add("hidden");
+    }));
+    publishingEditor.querySelector("[data-website-destination]")?.addEventListener("change", (event) => {
+      const target = draftTargets.find((item) => item.channel === "Website");
+      if (target) target.destination = event.target.value;
+      overlay.querySelector("#publishingError").classList.add("hidden");
+    });
   }
   function updateRelevantFields() {
     if (isContent) return;
@@ -658,30 +681,50 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   }
 
   drawChecklist(); drawPublishing(); updateRelevantFields();
-  overlay.querySelector("#addChecklistItem").addEventListener("click", () => { draftItems.push({ id: uid(), label: "", done: false }); drawChecklist(); checklistEditor.querySelector(`[data-check-input="${draftItems.length - 1}"]`)?.focus(); });
+  overlay.querySelector("#addChecklistItem")?.addEventListener("click", () => { draftItems.push({ id: uid(), label: "", done: false }); drawChecklist(); checklistEditor.querySelector(`[data-check-input="${draftItems.length - 1}"]`)?.focus(); });
   recurrenceSelect.addEventListener("change", () => overlay.querySelector("#weekdayPicker").classList.toggle("hidden", recurrenceSelect.value !== "weekdays"));
   if (isContent) {
-    overlay.querySelector("#activityCategory").addEventListener("change", applyRecommendation);
-    overlay.querySelector("#contentFormat").addEventListener("change", (event) => { formatManuallyChanged = true; selectedFormat = event.target.value; overlay.querySelector("#formatRecommendation").textContent = "Manual override"; loadTemplate(selectedFormat, true); });
-    applyRecommendation();
+    const showContentStep = (step) => {
+      overlay.querySelectorAll("[data-content-step]").forEach((section) => section.classList.toggle("active", Number(section.dataset.contentStep) === step));
+      overlay.querySelectorAll("[data-step-dot]").forEach((dot) => { const value = Number(dot.dataset.stepDot); dot.classList.toggle("active", value === step); dot.classList.toggle("complete", value < step); });
+      overlay.querySelector("#continueContent").classList.toggle("hidden", step !== 1);
+      overlay.querySelector("#backContent").classList.toggle("hidden", step !== 2);
+      overlay.querySelector("#saveContent").classList.toggle("hidden", step !== 2);
+    };
+    overlay.querySelector("#continueContent").addEventListener("click", () => {
+      const invalid = [...overlay.querySelectorAll('[data-content-step="1"] [required]')].find((field) => !field.reportValidity());
+      if (!invalid) showContentStep(2);
+    });
+    overlay.querySelector("#backContent").addEventListener("click", () => showContentStep(1));
+    overlay.querySelector("#contentFormat").addEventListener("change", (event) => { selectedFormat = event.target.value; loadTemplate(selectedFormat, true); });
   } else overlay.querySelector("#activityType").addEventListener("change", (event) => { updateRelevantFields(); loadTemplate(event.target.value, true); });
 
   overlay.querySelector("#activityForm").addEventListener("submit", (event) => {
     event.preventDefault();
     const vertical = getVertical(); const owner = getOwner();
     if (!vertical || !owner) return;
-    if (isContent && !draftTargets.length) return window.alert("Choose at least one publishing channel.");
+    if (isContent) {
+      const error = overlay.querySelector("#publishingError");
+      const missingAccount = draftTargets.find((target) => target.channel !== "Website" && !(target.accounts || []).length);
+      const missingDestination = draftTargets.find((target) => target.channel === "Website" && !target.destination);
+      if (!draftTargets.length || missingAccount || missingDestination) {
+        error.textContent = !draftTargets.length ? "Select at least one publishing channel." : missingDestination ? "Select a Website destination." : `Select an account for ${missingAccount.channel}.`;
+        error.classList.remove("hidden");
+        return;
+      }
+    }
     const topic = isContent ? overlay.querySelector("#activityTopic").value.trim() : activity?.topic || "";
     const type = isContent ? selectedFormat : overlay.querySelector("#activityType").value;
     const payload = {
       title: isContent ? topic : overlay.querySelector("#activityTitle").value.trim(), vertical, owner, kind: formMode,
-      date: overlay.querySelector("#activityDate").value, time: overlay.querySelector("#activityTime")?.value || "", priority: overlay.querySelector("#activityPriority").value,
+      date: overlay.querySelector("#activityDate").value, time: overlay.querySelector("#activityTime")?.value || "", priority: overlay.querySelector("#activityPriority")?.value || activity?.priority || "Medium",
       activityType: type, contentFormat: isContent ? selectedFormat : "", contentStatus: isContent ? activity?.contentStatus || "Draft" : "Draft",
       category: isContent ? overlay.querySelector("#activityCategory").value : activity?.category || "", topic,
       additionalDetails: isContent ? activity?.additionalDetails || "" : overlay.querySelector("#additionalDetails").value.trim(),
       contactDetails: overlay.querySelector("#contactDetails")?.value.trim() || "", meetingLink: overlay.querySelector("#meetingLink")?.value.trim() || "", location: overlay.querySelector("#activityLocation")?.value.trim() || "",
       platform: isContent ? activity?.platform || "" : overlay.querySelector("#contactDetails")?.value.trim() || overlay.querySelector("#activityLocation")?.value.trim() || "",
-      publicationTargets: isContent ? draftTargets.map((target) => ({ channel: target.channel, status: target.status || "Draft" })) : [],
+      blogType: isContent ? draftTargets.find((target) => target.channel === "Website")?.destination || "" : activity?.blogType || "",
+      publicationTargets: isContent ? draftTargets.map((target) => ({ channel: target.channel, status: target.status || "Draft", accounts: target.accounts || [], destination: target.destination || "" })) : [],
       items: draftItems.filter((item) => item.label.trim()).map((item) => ({ ...item, label: item.label.trim() })),
     };
     const recurrence = { frequency: recurrenceSelect.value, until: overlay.querySelector("#recurrenceUntil").value, weekdays: [...overlay.querySelectorAll("#weekdayPicker input:checked")].map((input) => Number(input.value)) };

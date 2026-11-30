@@ -9,12 +9,17 @@ export const isFollowUpDue = (activity) => activity.followUpDate && activity.fol
 const cleanText = (value) => String(value || "").trim();
 const normalizeItem = (item) => ({ id: item?.id || uid(), label: cleanText(item?.label) || "Checklist item", done: Boolean(item?.done) });
 const normalizeAttachment = (file) => ({ id: file?.id || uid(), name: cleanText(file?.name) || "Attachment", type: cleanText(file?.type), size: Number(file?.size || 0), data: String(file?.data || "") });
-const normalizeMarketingChannel = (value) => ({ Blog: "Blogs", "Life at Webster Blog": "Blogs", "General Blog": "Blogs", Twitter: "Twitter / X", X: "Twitter / X" }[cleanText(value)] || cleanText(value));
+const normalizeMarketingChannel = (value) => ({ Blog: "Website", Blogs: "Website", "Life at Webster Blog": "Website", "General Blog": "Website", Twitter: "X", "Twitter / X": "X" }[cleanText(value)] || cleanText(value));
 const normalizeLifecycle = (value, fallback = "Draft") => {
   const migrated = value === "Idea" || value === "Planned" ? "Draft" : value === "In review" || value === "In Review" ? "Ready for Review" : value;
   return CONTENT_LIFECYCLE.includes(migrated) ? migrated : fallback;
 };
-const normalizePublicationTarget = (target) => ({ channel: normalizeMarketingChannel(target?.channel), status: normalizeLifecycle(target?.status, "Draft") });
+const normalizePublicationTarget = (target) => {
+  const channel = normalizeMarketingChannel(target?.channel);
+  const accounts = Array.isArray(target?.accounts) ? Array.from(new Set(target.accounts.map(cleanText).filter(Boolean))) : [];
+  const legacyDestination = channel === "Website" && ["Life at Webster", "General Blog"].includes(cleanText(target?.blogType)) ? cleanText(target.blogType) : "";
+  return { channel, status: normalizeLifecycle(target?.status, "Draft"), accounts, destination: cleanText(target?.destination) || legacyDestination };
+};
 
 export function normalizeActivity(activity = {}) {
   const date = activity.date || today();

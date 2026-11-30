@@ -60,25 +60,46 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
 
   await page.getByRole("button", { name: /New activity/ }).click();
   await page.getByRole("button", { name: /Plan Content/ }).click();
+  await page.waitForTimeout(250);
   await page.screenshot({ path: "test-results/wave-content-form.png", fullPage: true });
   await expect(page.locator("#activityTopic")).toBeVisible();
   await expect(page.locator("#activityCategory")).toContainText("Brand Awareness");
+  await expect(page.getByText("Content Details", { exact: true })).toBeVisible();
+  await expect(page.locator("#activityPriority, .production-checklist, .more-options")).toHaveCount(0);
   await page.locator("#activityTopic").fill("Multi-channel launch proof");
+  await page.locator("#contentFormat").selectOption("Video");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByText("Publishing Settings", { exact: true })).toBeVisible();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: "test-results/wave-content-publishing.png", fullPage: true });
   await page.locator('[data-publish-channel="LinkedIn"]').check();
   await page.locator('[data-publish-channel="YouTube"]').check();
+  await page.locator('[data-publish-channel="Website"]').check();
+  await expect(page.getByText("Connected accounts")).toHaveCount(2);
+  await page.locator('[data-publish-account="LinkedIn"]').check();
+  await page.locator('[data-publish-account="YouTube"]').check();
+  await page.locator("[data-website-destination]").selectOption("General Blog");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "test-results/wave-content-publishing-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.locator("#activityTopic")).toHaveValue("Multi-channel launch proof");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.locator("#overlay").getByRole("button", { name: "Plan content", exact: true }).click();
 
   await page.getByRole("button", { name: /Planner/ }).click();
   await expect(page.getByText("Connected execution board")).toBeVisible();
   await expect(page.getByText("Publishing channel", { exact: true })).toHaveCount(6);
-  await expect(page.locator('[data-inline-title][value="Multi-channel launch proof"]')).toHaveCount(2);
+  await expect(page.locator('[data-inline-title][value="Multi-channel launch proof"]')).toHaveCount(3);
   const data = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
   const created = data.activities.filter((activity) => activity.title === "Multi-channel launch proof");
   expect(created).toHaveLength(1);
   expect(created[0].kind).toBe("content");
   expect(created[0].contentStatus).toBe("Draft");
   expect(created[0].contentFormat).toBe("Video");
-  expect(created[0].publicationTargets.map((target) => target.channel).sort()).toEqual(["LinkedIn", "YouTube"]);
+  expect(created[0].publicationTargets.map((target) => target.channel).sort()).toEqual(["LinkedIn", "Website", "YouTube"]);
+  expect(created[0].publicationTargets.filter((target) => target.channel !== "Website").every((target) => target.accounts.includes("Webster Solutions"))).toBeTruthy();
+  expect(created[0].publicationTargets.find((target) => target.channel === "Website").destination).toBe("General Blog");
   expect(created[0].publicationTargets.every((target) => target.status === "Draft")).toBeTruthy();
   const linkedInStatus = page.locator('.week-card:has([data-inline-title][value="Multi-channel launch proof"]):has([data-channel="LinkedIn"]) select');
   page.once("dialog", (dialog) => dialog.accept());
@@ -145,7 +166,7 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
   await page.goto("/");
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
   expect(migrated.schemaVersion).toBe(6);
-  expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled" }]);
+  expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], destination: "" }]);
 });
 
 test("planner view, period and filters persist across reloads", async ({ page }) => {
@@ -242,7 +263,9 @@ test("recurring content repeats the schedule with blank topics and supports chan
   await page.getByRole("button", { name: /Plan Content/ }).click();
   await page.locator("#activityTopic").fill("Founder insight series");
   await page.locator("#activityCategory").selectOption("Brand Authority");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.locator('[data-publish-channel="LinkedIn"]').check();
+  await page.locator('[data-publish-account="LinkedIn"]').check();
   await page.locator("#recurrenceFrequency").selectOption("weekly");
   await page.getByRole("button", { name: "Plan content", exact: true }).click();
 
