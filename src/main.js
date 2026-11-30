@@ -593,7 +593,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
         <label class="field span-2">Content topic<input id="activityTopic" required maxlength="120" placeholder="What is this content about?" value="${escapeHtml(activity?.topic || (activity?.title === "Untitled content" ? "" : activity?.title || ""))}"/></label>
         <label class="field">Content type<select id="contentFormat">${contentFormatOptions.map((format) => `<option ${selectedFormat === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>
         <label class="field">Content objective<select id="activityCategory">${contentObjectiveOptions.map((objective) => `<option ${initialObjective === objective ? "selected" : ""}>${escapeHtml(objective)}</option>`).join("")}</select></label>
-        <label class="field span-2 compact-date-field">Publishing date<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label>
+        <label class="field compact-date-field">Publishing date<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label>
       </div>
     </section>
     <section class="content-form-step" data-content-step="2">
@@ -610,7 +610,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
 
   openModal(`<article class="modal form-modal wide-form contextual-form" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">${editing ? "Edit plan" : "New plan"}</div><h2>${editing ? `Update ${isContent ? "content" : "activity"}` : isContent ? "Plan Content" : "Plan an Activity"}</h2></div><button class="close-button" data-close>×</button></header>
     <form class="form activity-form simplified-form ${isContent ? "content-two-step-form" : ""}" id="activityForm">${isContent ? contentForm : activityForm}
-      <div class="form-actions span-2 ${isContent ? "content-step-actions" : ""}">${isContent ? `<button class="button" type="button" data-close>Cancel</button><button class="button primary" id="continueContent" type="button">Continue</button><button class="button hidden" id="backContent" type="button">Back</button><button class="button primary hidden" id="saveContent" type="submit">${editing ? "Save changes" : "Plan content"}</button>` : `<button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">${editing ? "Save changes" : "Plan activity"}</button>`}</div>
+      <div class="form-actions span-2 ${isContent ? "content-step-actions" : ""}">${isContent ? `<button class="button" id="cancelContent" type="button" data-close>Cancel</button><button class="button primary" id="continueContent" type="button">Continue <span aria-hidden="true">→</span></button><button class="button hidden" id="backContent" type="button"><span aria-hidden="true">←</span> Back</button><button class="button primary hidden" id="saveContent" type="submit">${editing ? "Save changes" : "Plan content"}</button>` : `<button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">${editing ? "Save changes" : "Plan activity"}</button>`}</div>
     </form></article>`);
 
   const recurrenceSelect = overlay.querySelector("#recurrenceFrequency");
@@ -688,6 +688,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
       overlay.querySelectorAll("[data-content-step]").forEach((section) => section.classList.toggle("active", Number(section.dataset.contentStep) === step));
       overlay.querySelectorAll("[data-step-dot]").forEach((dot) => { const value = Number(dot.dataset.stepDot); dot.classList.toggle("active", value === step); dot.classList.toggle("complete", value < step); });
       overlay.querySelector("#continueContent").classList.toggle("hidden", step !== 1);
+      overlay.querySelector("#cancelContent").classList.toggle("hidden", step !== 1);
       overlay.querySelector("#backContent").classList.toggle("hidden", step !== 2);
       overlay.querySelector("#saveContent").classList.toggle("hidden", step !== 2);
     };
