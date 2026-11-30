@@ -45,6 +45,8 @@ function readUiPreferences() {
 const uiPreferences = readUiPreferences();
 let { activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, sidebarCollapsed, settingsSection } = uiPreferences;
 let settingsTemplateTab = "verticals";
+let overviewTrendKind = "activities";
+let overviewTrendRange = 7;
 if (ownerFilter !== "All" && !state.team.includes(ownerFilter)) ownerFilter = "All";
 if (verticalFilter !== "All" && !state.verticals.includes(verticalFilter)) verticalFilter = "All";
 let reminderShown = false;
@@ -162,46 +164,70 @@ function renderLogin() {
 
 function periodActivities(start, end) { return state.activities.filter((activity) => activity.date >= start && activity.date <= end); }
 function completionRate(activities) { return activities.length ? Math.round(activities.reduce((sum, activity) => sum + progress(activity), 0) / activities.length) : 0; }
-function progressRing(value, className = "", label = "Progress") {
-  return `<span class="data-ring ${className}" role="img" aria-label="${label}: ${value}%"><svg viewBox="0 0 44 44"><circle class="ring-track" cx="22" cy="22" r="18"/><circle class="ring-value" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${value} 100"/></svg><b>${value}%</b></span>`;
+
+function overviewTrendSeries(kind, range) {
+  return Array.from({ length: range }, (_, index) => {
+    const date = shiftDate(today(), index - range + 1);
+    const activities = state.activities.filter((activity) => activity.date === date);
+    const value = kind === "activities"
+      ? activities.filter((activity) => activity.kind !== "content").length
+      : activities.filter((activity) => activity.kind === "content").reduce((sum, activity) => sum + Math.max(1, activity.publicationTargets?.length || 0), 0);
+    return { date, value };
+  });
+}
+
+function overviewTrendChart(series, kind) {
+  const total = series.reduce((sum, point) => sum + point.value, 0);
+  const label = kind === "activities" ? "growth activities" : "publishing targets";
+  if (!total) return `<div class="trend-empty"><span>${icon(kind === "activities" ? "planner" : "arrowRight")}</span><strong>No ${label} in this period</strong><p>Your chart will appear when work is planned in this date range.</p></div>`;
+  const compact = window.matchMedia("(max-width: 780px)").matches;
+  const width = compact ? 360 : 760; const height = compact ? 220 : 238; const left = compact ? 32 : 42; const right = compact ? 10 : 18; const top = 18; const bottom = compact ? 34 : 38;
+  const plotWidth = width - left - right; const plotHeight = height - top - bottom;
+  const maximum = Math.max(...series.map((point) => point.value), 1);
+  const points = series.map((point, index) => ({ ...point, x: left + (series.length === 1 ? plotWidth / 2 : index / (series.length - 1) * plotWidth), y: top + plotHeight - point.value / maximum * plotHeight }));
+  const line = points.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const area = `${line} L${points.at(-1).x.toFixed(1)},${top + plotHeight} L${points[0].x.toFixed(1)},${top + plotHeight} Z`;
+  const grid = [0, .5, 1].map((ratio) => { const y = top + plotHeight - ratio * plotHeight; return `<g><line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 12}" y="${y + 4}">${Math.round(maximum * ratio)}</text></g>`; }).join("");
+  const labelEvery = series.length === 7 ? 1 : 5;
+  const dates = points.map((point, index) => index % labelEvery === 0 || index === points.length - 1 ? `<text x="${point.x}" y="${height - 10}">${parseDate(point.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</text>` : "").join("");
+  const dots = points.map((point) => `<g class="trend-point"><circle cx="${point.x}" cy="${point.y}" r="4"/><circle class="trend-hit" cx="${point.x}" cy="${point.y}" r="12"><title>${niceDate(point.date, { year: "numeric" })}: ${point.value} ${label}</title></circle></g>`).join("");
+  return `<div class="trend-chart-wrap"><svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${total} ${label} across the selected period"><g class="trend-grid">${grid}</g><path class="trend-area" d="${area}"/><path class="trend-line" d="${line}"/><g class="trend-dates">${dates}</g>${dots}</svg></div>`;
 }
 
 function renderOverview() {
   const current = today();
-  const metrics = commandMetrics();
-  const currentWeekStart = startOfWeek();
-  const weekDates = Array.from({ length: 7 }, (_, index) => shiftDate(currentWeekStart, index));
-  const week = periodActivities(currentWeekStart, endOfWeek(currentWeekStart));
-  const month = periodActivities(firstOfMonth(), lastOfMonth(firstOfMonth()));
   const todayActivities = state.activities.filter((activity) => activity.date === current);
   const remainingToday = todayActivities.filter((activity) => progress(activity) < 100);
   const completedToday = todayActivities.filter((activity) => progress(activity) === 100);
-  const dailyRate = completionRate(todayActivities);
-  const focus = [...remainingToday].sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || progress(b) - progress(a)).slice(0, 5);
-  const upcoming = state.activities.filter((activity) => activity.date > current && progress(activity) < 100).sort((a, b) => a.date.localeCompare(b.date) || PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority)).slice(0, 4);
-  const weekMomentum = weekDates.map((date) => { const items = state.activities.filter((activity) => activity.date === date); return { date, count: items.length, rate: completionRate(items) }; });
-  const outcomes = [
-    { label: "Outcomes recorded", value: month.filter((activity) => String(activity.outcome || "").trim()).length, icon: "overview" },
-    { label: "Content published", value: month.filter((activity) => activity.publicationTargets?.some((target) => target.status === "Published")).length, icon: "arrowRight" },
-    { label: "Follow-ups closed", value: month.filter((activity) => activity.followUpDone).length, icon: "activities" },
-  ];
-  const verticalStats = state.verticals.map((vertical) => { const items = month.filter((activity) => activity.vertical === vertical); return { vertical, count: items.length, rate: completionRate(items) }; }).filter((item) => item.count).sort((a, b) => b.count - a.count);
-  const verticalTotal = verticalStats.reduce((sum, item) => sum + item.count, 0);
-  document.querySelector("#viewRoot").innerHTML = `<section class="daily-snapshot surface"><div class="snapshot-heading"><span class="section-kicker">Daily snapshot</span><h2>${weekDay(current)}, ${niceDate(current)}</h2><p>Live progress across today’s plan.</p></div><div class="snapshot-progress">${progressRing(dailyRate, "snapshot-ring", "Today's progress")}<span><strong>Daily progress</strong><small>${todayActivities.length ? `${completedToday.length} of ${todayActivities.length} completed` : "No activities planned"}</small></span></div><div class="snapshot-metrics">${[["Planned",todayActivities.length,"calendar"],["Remaining",remainingToday.length,"remaining"],["Completed",completedToday.length,"completed"],["Follow-ups",metrics.followUps.length,"followups"]].map(([label,value,key]) => `<div class="snapshot-metric ${key}"><span>${label}</span><strong>${value}</strong></div>`).join("")}</div></section>
-    <section class="overview-primary"><article class="surface focus-panel"><header class="dashboard-panel-head"><div><span class="section-kicker">Today’s focus</span><h3>Priority activities</h3></div><button data-view-activities>All activities ${icon("arrowRight")}</button></header><div class="focus-list">${focus.length ? focus.map(overviewActivityRow).join("") : `<div class="focus-empty">${progressRing(100, "mini-ring", "Day complete")}<span><strong>Today is clear</strong><small>${todayActivities.length ? "Every planned activity is complete." : "No activities are scheduled for today."}</small></span></div>`}</div></article>
-      <div class="overview-insights"><article class="surface momentum-panel"><header class="dashboard-panel-head"><div><span class="section-kicker">Weekly momentum</span><h3>${completionRate(week)}% average progress</h3></div><span>${week.length} planned</span></header><div class="momentum-chart">${weekMomentum.map((day) => `<div class="momentum-day ${day.date === current ? "current" : ""}" title="${niceDate(day.date)}: ${day.count} planned, ${day.rate}% progress"><strong>${day.count ? `${day.rate}%` : "—"}</strong><div><i style="--momentum:${day.rate}%"></i></div><span>${weekDay(day.date, true).slice(0, 2)}</span></div>`).join("")}</div></article>
-        <article class="surface outcomes-panel"><header class="dashboard-panel-head"><div><span class="section-kicker">Business outcomes</span><h3>This month</h3></div></header><div class="outcome-grid">${outcomes.map((item) => `<div><span>${icon(item.icon)}</span><strong>${item.value}</strong><small>${item.label}</small></div>`).join("")}</div></article></div></section>
-    <section class="overview-secondary"><article class="surface compact-upcoming"><header class="dashboard-panel-head"><div><span class="section-kicker">Next up</span><h3>Upcoming activities</h3></div><span>${upcoming.length} visible</span></header><div class="upcoming-compact">${upcoming.length ? upcoming.map((activity) => `<button data-activity="${activity.id}"><time><strong>${parseDate(activity.date).getDate()}</strong><span>${parseDate(activity.date).toLocaleDateString("en-IN", { month: "short" })}</span></time><span><strong>${escapeHtml(activity.title)}</strong><small>${escapeHtml(activity.owner)}</small></span>${icon("arrowRight")}</button>`).join("") : '<p class="compact-empty">No upcoming activities scheduled.</p>'}</div></article>
-      <article class="surface vertical-balance"><header class="dashboard-panel-head"><div><span class="section-kicker">Vertical balance</span><h3>${verticalStats.length} active this month</h3></div></header>${verticalStats.length ? `<div class="vertical-stack">${verticalStats.map((item, index) => `<i class="tone-${index % 6}" style="width:${Math.max(2, Math.round(item.count / verticalTotal * 100))}%" title="${escapeHtml(item.vertical)}: ${item.count} activities, ${item.rate}% progress"></i>`).join("")}</div><div class="vertical-legend">${verticalStats.slice(0, 6).map((item, index) => `<span><i class="tone-${index % 6}"></i><b>${escapeHtml(item.vertical)}</b><small>${item.count} · ${item.rate}%</small></span>`).join("")}</div>` : '<p class="compact-empty">No activity planned this month.</p>'}</article></section>`;
-  document.querySelectorAll("[data-view-activities]").forEach((button) => button.addEventListener("click", () => { activeModule = "planner"; viewMode = "week"; render(); }));
+  const upcomingEnd = shiftDate(current, 7);
+  const upcoming = state.activities.filter((activity) => activity.date > current && activity.date <= upcomingEnd && progress(activity) < 100);
+  const approvals = state.activities.filter((activity) => activity.kind === "content" && activity.contentStatus === "Ready for Review");
+  const upcomingVerticals = new Set(upcoming.map((activity) => activity.vertical)).size;
+  const attention = [];
+  const seen = new Set();
+  const addAttention = (activity, type, label, detail, rank) => { if (seen.has(activity.id)) return; seen.add(activity.id); attention.push({ activity, type, label, detail, rank }); };
+  approvals.forEach((activity) => addAttention(activity, "review", "Approval needed", "Content is ready for review", 0));
+  state.activities.filter((activity) => activity.date < current && progress(activity) < 100).forEach((activity) => addAttention(activity, "urgent", "Overdue", `Planned for ${niceDate(activity.date)}`, 1));
+  state.activities.filter(isFollowUpDue).forEach((activity) => addAttention(activity, "followup", "Follow-up due", `Due ${niceDate(activity.followUpDate)}`, 2));
+  upcoming.filter((activity) => activity.priority === "High").forEach((activity) => addAttention(activity, "upcoming", "Coming up", `${niceDate(activity.date)} · ${activity.owner}`, 3));
+  attention.sort((a, b) => a.rank - b.rank || a.activity.date.localeCompare(b.activity.date) || PRIORITIES.indexOf(a.activity.priority) - PRIORITIES.indexOf(b.activity.priority));
+  const visibleAttention = attention.slice(0, 5);
+  const trendSeries = overviewTrendSeries(overviewTrendKind, overviewTrendRange);
+  const trendTotal = trendSeries.reduce((sum, point) => sum + point.value, 0);
+  const trendNoun = overviewTrendKind === "activities" ? "activities" : "publishing targets";
+  document.querySelector("#viewRoot").innerHTML = `<section class="overview-curated">
+    <article class="surface glance-panel"><header class="curated-heading"><div><span class="section-kicker">At a glance</span><h2>${weekDay(current)}, ${niceDate(current)}</h2><p>A concise view of what is active, upcoming and waiting on you.</p></div><button class="quiet-link" data-open-planner>Open planner ${icon("arrowRight")}</button></header><div class="glance-summary">
+      <button data-open-planner><span>Current activity</span><strong>${remainingToday.length ? `${remainingToday.length} active today` : "Today is clear"}</strong><small>${todayActivities.length ? `${completedToday.length} of ${todayActivities.length} completed` : "Nothing scheduled for today"}</small></button>
+      <button data-open-planner><span>Upcoming work</span><strong>${upcoming.length ? `${upcoming.length} in the next 7 days` : "No upcoming work"}</strong><small>${upcoming.length ? `Across ${upcomingVerticals} ${upcomingVerticals === 1 ? "vertical" : "verticals"}` : "Your near-term plan is open"}</small></button>
+      <button ${approvals.length ? `data-activity="${approvals[0].id}"` : "data-open-planner"}><span>Pending approvals</span><strong>${approvals.length ? `${approvals.length} waiting for review` : "Nothing awaiting approval"}</strong><small>${approvals.length ? "Review-ready content needs a decision" : "Content workflow is up to date"}</small></button>
+    </div></article>
+    <div class="overview-curated-grid"><article class="surface trend-panel"><header class="curated-heading trend-heading"><div><span class="section-kicker">Activity & publishing trends</span><h2>${overviewTrendKind === "activities" ? "Growth Activities" : "Content Publishing"}</h2><p>${trendTotal} ${trendNoun} across the last ${overviewTrendRange} days.</p></div><div class="trend-controls"><div class="segmented-control" aria-label="Trend type"><button class="${overviewTrendKind === "activities" ? "active" : ""}" data-trend-kind="activities">Growth Activities</button><button class="${overviewTrendKind === "publishing" ? "active" : ""}" data-trend-kind="publishing">Content Publishing</button></div><div class="range-control" aria-label="Trend range"><button class="${overviewTrendRange === 7 ? "active" : ""}" data-trend-range="7">7 days</button><button class="${overviewTrendRange === 30 ? "active" : ""}" data-trend-range="30">30 days</button></div></div></header>${overviewTrendChart(trendSeries, overviewTrendKind)}</article>
+      <article class="surface attention-panel"><header class="curated-heading"><div><span class="section-kicker">Needs your attention</span><h2>${visibleAttention.length ? `${visibleAttention.length} priorities` : "You’re all caught up"}</h2><p>${visibleAttention.length ? "The most important items to move forward next." : "No approvals, overdue work or urgent follow-ups."}</p></div></header><div class="attention-list">${visibleAttention.length ? visibleAttention.map(({ activity, type, label, detail }) => `<button data-activity="${activity.id}"><i class="attention-signal ${type}"></i><span class="attention-copy"><em>${escapeHtml(label)}</em><strong>${escapeHtml(activity.title)}</strong><small>${escapeHtml(detail)}</small></span>${icon("arrowRight")}</button>`).join("") : `<div class="attention-empty"><span>${icon("activities")}</span><strong>Nothing needs immediate action</strong><p>New approvals and urgent work will appear here.</p></div>`}</div></article></div>
+  </section>`;
+  document.querySelectorAll("[data-open-planner]").forEach((button) => button.addEventListener("click", () => { activeModule = "planner"; viewMode = "week"; render(); }));
+  document.querySelectorAll("[data-trend-kind]").forEach((button) => button.addEventListener("click", () => { overviewTrendKind = button.dataset.trendKind; renderOverview(); }));
+  document.querySelectorAll("[data-trend-range]").forEach((button) => button.addEventListener("click", () => { overviewTrendRange = Number(button.dataset.trendRange); renderOverview(); }));
   document.querySelectorAll("[data-activity]").forEach((button) => button.addEventListener("click", () => showActivityDetail(button.dataset.activity)));
-}
-
-function overviewActivityRow(activity) {
-  const activityProgress = progress(activity);
-  const completedSteps = activity.items.filter((item) => item.done).length;
-  const stepCopy = activity.items.length ? `${completedSteps}/${activity.items.length} steps` : statusOf(activity);
-  return `<button class="focus-row" data-activity="${activity.id}">${progressRing(activityProgress, "focus-ring", `${activity.title} progress`)}<span class="focus-copy"><strong><i class="priority-dot ${priorityClass(activity.priority)}"></i>${escapeHtml(activity.title)}</strong><small>${escapeHtml(activity.vertical)}<i></i>${stepCopy}</small></span><span class="focus-owner"><i>${escapeHtml(initials(activity.owner))}</i><small>${escapeHtml(activity.owner)}</small></span>${icon("arrowRight", "focus-arrow")}</button>`;
 }
 function emptyBlock(icon, title, copy) { return `<div class="module-empty"><i>${icon}</i><strong>${title}</strong><span>${copy}</span></div>`; }
 

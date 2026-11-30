@@ -29,25 +29,18 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await expect(page.locator(".sidebar-brand .brand-lockup-image")).toHaveAttribute("src", "/brand/wave-momentum-lockup-light.svg");
   await expect(page.locator(".sidebar-brand .momentum-mark")).toBeHidden();
   await expect(page.locator("#viewRoot").getByRole("button", { name: /Add activity/i })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open planner", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Open planner/ })).toBeVisible();
   await expect(page.locator(".app-main > .footer")).toHaveCount(0);
-  const liveMetrics = await page.evaluate(() => {
-    const data = JSON.parse(localStorage.getItem("growth30.planner.v1"));
-    const current = new Date();
-    const date = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}-${String(current.getDate()).padStart(2, "0")}`;
-    const progress = (activity) => activity.manualDone ? 100 : activity.items.length ? Math.round(activity.items.filter((item) => item.done).length / activity.items.length * 100) : 0;
-    const todayItems = data.activities.filter((activity) => activity.date === date);
-    return {
-      planned: todayItems.length,
-      remaining: todayItems.filter((activity) => progress(activity) < 100).length,
-      completed: todayItems.filter((activity) => progress(activity) === 100).length,
-      followUps: data.activities.filter((activity) => activity.followUpDate && activity.followUpDate <= date && !activity.followUpDone).length,
-    };
-  });
-  await expect(page.locator(".snapshot-metric.calendar strong")).toHaveText(String(liveMetrics.planned));
-  await expect(page.locator(".snapshot-metric.remaining strong")).toHaveText(String(liveMetrics.remaining));
-  await expect(page.locator(".snapshot-metric.completed strong")).toHaveText(String(liveMetrics.completed));
-  await expect(page.locator(".snapshot-metric.followups strong")).toHaveText(String(liveMetrics.followUps));
+  await expect(page.getByText("At a glance", { exact: true })).toBeVisible();
+  await expect(page.getByText("Activity & publishing trends", { exact: true })).toBeVisible();
+  await expect(page.getByText("Needs your attention", { exact: true })).toBeVisible();
+  await expect(page.locator(".glance-summary > button")).toHaveCount(3);
+  await expect(page.locator(".data-ring, .snapshot-metric, .momentum-chart, .outcome-grid, .vertical-balance")).toHaveCount(0);
+  await page.getByRole("button", { name: "Content Publishing", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Content Publishing", exact: true })).toHaveClass(/active/);
+  await page.getByRole("button", { name: "30 days", exact: true }).click();
+  await expect(page.getByRole("button", { name: "30 days", exact: true })).toHaveClass(/active/);
+  await expect(page.locator(".trend-chart, .trend-empty")).toBeVisible();
   await expect(page.locator("#notificationButton svg")).toBeVisible();
   await page.locator("#notificationButton").click();
   await expect(page.locator("#notificationsPopover").getByText("Notifications", { exact: true })).toBeVisible();
@@ -150,7 +143,6 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
     localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 3, activities: [{ id: "legacy", title: "Legacy activity", date: "2026-11-17", vertical: "Marketing", owner: "Vishal", platform: "LinkedIn", items: [] }], recurrences: [], team: ["Vishal"], verticals: ["Marketing"] }));
   });
   await page.goto("/");
-  await expect(page.getByText("Legacy activity", { exact: true }).first()).toBeVisible();
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
   expect(migrated.schemaVersion).toBe(6);
   expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled" }]);
@@ -264,7 +256,7 @@ test("recurring content repeats the schedule with blank topics and supports chan
   expect(recurrence.future.every((item) => item.title === "Untitled content" && item.topic === "")).toBeTruthy();
   expect(recurrence.future.every((item) => item.contentStatus === "Draft" && item.items.every((step) => !step.done))).toBeTruthy();
 
-  await page.getByRole("button", { name: "Planner" }).click();
+  await page.getByRole("button", { name: "Planner", exact: true }).click();
   await page.locator('.week-card:has([data-inline-title][value="Founder insight series"]) [data-weekly-open]').click();
   await page.getByRole("button", { name: "Start production" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
@@ -290,9 +282,9 @@ test("typography remains readable and contained at 100% zoom", async ({ page }) 
     return {
       page: read(".page-heading h1"),
       navigation: read(".side-nav button"),
-      activityTitle: read(".focus-copy > strong"),
-      activityMeta: read(".focus-copy > small"),
-      label: read(".snapshot-metric span"),
+      activityTitle: read(".attention-copy > strong"),
+      activityMeta: read(".attention-copy > small"),
+      label: read(".glance-summary span"),
     };
   });
   expect(typeStyles.page.size).toBeGreaterThanOrEqual(24);
