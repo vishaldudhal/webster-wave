@@ -15,6 +15,8 @@ const UI_DEFAULTS = {
   ownerFilter: "All",
   verticalFilter: "All",
   statusFilter: "All",
+  studioFilter: "All",
+  studioSearch: "",
   sidebarCollapsed: false,
   settingsSection: "profile",
 };
@@ -24,7 +26,7 @@ function readUiPreferences() {
     const stored = JSON.parse(localStorage.getItem(UI_KEY) || "{}");
     const date = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && !Number.isNaN(parseDate(value).getTime()) ? value : fallback;
     return {
-      activeModule: ["overview", "planner", "settings"].includes(stored.activeModule) ? stored.activeModule : stored.activeModule === "activities" ? "planner" : UI_DEFAULTS.activeModule,
+      activeModule: ["overview", "planner", "studio", "settings"].includes(stored.activeModule) ? stored.activeModule : stored.activeModule === "activities" ? "planner" : UI_DEFAULTS.activeModule,
       viewMode: ["week", "month"].includes(stored.viewMode) ? stored.viewMode : "week",
       monthStart: firstOfMonth(date(stored.monthStart, UI_DEFAULTS.monthStart)),
       weekStart: startOfWeek(date(stored.weekStart, UI_DEFAULTS.weekStart)),
@@ -34,6 +36,8 @@ function readUiPreferences() {
       ownerFilter: typeof stored.ownerFilter === "string" ? stored.ownerFilter : UI_DEFAULTS.ownerFilter,
       verticalFilter: typeof stored.verticalFilter === "string" ? stored.verticalFilter : UI_DEFAULTS.verticalFilter,
       statusFilter: ["All", ...STATUSES].includes(stored.statusFilter) ? stored.statusFilter : UI_DEFAULTS.statusFilter,
+      studioFilter: ["All", "Draft", "In Production", "Ready for Review", "Approved", "Scheduled", "Published"].includes(stored.studioFilter) ? stored.studioFilter : UI_DEFAULTS.studioFilter,
+      studioSearch: typeof stored.studioSearch === "string" ? stored.studioSearch : UI_DEFAULTS.studioSearch,
       sidebarCollapsed: stored.sidebarCollapsed === true,
       settingsSection: ["profile", "team", "templates", "preferences", "notifications", "integrations", "data"].includes(stored.settingsSection) ? stored.settingsSection : UI_DEFAULTS.settingsSection,
     };
@@ -43,7 +47,7 @@ function readUiPreferences() {
 }
 
 const uiPreferences = readUiPreferences();
-let { activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, sidebarCollapsed, settingsSection } = uiPreferences;
+let { activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, studioFilter, studioSearch, sidebarCollapsed, settingsSection } = uiPreferences;
 let settingsTemplateTab = "verticals";
 let overviewTrendKind = "activities";
 let overviewTrendRange = 7;
@@ -52,7 +56,7 @@ if (verticalFilter !== "All" && !state.verticals.includes(verticalFilter)) verti
 let reminderShown = false;
 
 function saveUiPreferences() {
-  localStorage.setItem(UI_KEY, JSON.stringify({ activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, sidebarCollapsed, settingsSection }));
+  localStorage.setItem(UI_KEY, JSON.stringify({ activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, studioFilter, studioSearch, sidebarCollapsed, settingsSection }));
 }
 
 const app = document.querySelector("#app");
@@ -66,6 +70,7 @@ const ICON_PATHS = {
   overview: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   planner: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   activities: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+  studio: '<path d="M4 19.5V5.8A1.8 1.8 0 0 1 5.8 4h12.4A1.8 1.8 0 0 1 20 5.8v12.4a1.8 1.8 0 0 1-1.8 1.8H7Z"/><path d="M8 8h8M8 12h6M8 16h4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.09A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.12.36.33.7.6 1 .3.28.68.42 1.1.4H21v4h-.09c-.42-.02-.8.12-1.1.4-.28.3-.48.64-.6 1Z"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -111,11 +116,11 @@ function render() {
   if (localStorage.getItem(SESSION_KEY) !== "active") { renderLogin(); return; }
   ensureVisibleRecurrences();
   const notifications = notificationItems();
-  const moduleTitles = { overview: ["Overview", `${weekDay(today())}, ${niceDate(today(), { year: "numeric" })} · Live execution snapshot`], planner: ["Planner", "Plan, manage and track every activity in one connected workspace."], settings: ["Settings", "Configure your workspace, team and planning rules."] };
+  const moduleTitles = { overview: ["Overview", `${weekDay(today())}, ${niceDate(today(), { year: "numeric" })} · Live execution snapshot`], planner: ["Planner", "Plan, manage and track every activity in one connected workspace."], studio: ["Content Studio", "Create, review, approve and track every planned piece of content."], settings: ["Settings", "Configure your workspace, team and planning rules."] };
   const [title, description] = moduleTitles[activeModule];
   app.innerHTML = `<div class="saas-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}">
     <aside class="sidebar" id="sidebar"><div class="sidebar-brand">${brandAsset("lockup", "brand-lockup-image", true)}${brandAsset("mark", "momentum-mark", true)}</div>
-      <nav class="side-nav" aria-label="Primary navigation">${[["overview","Overview"],["planner","Planner"],["settings","Settings"]].map(([key,label]) => `<button class="${activeModule === key ? "active" : ""}" data-module="${key}" data-tooltip="${label}" aria-label="${label}">${icon(key, "nav-icon")}<span>${label}</span></button>`).join("")}</nav>
+      <nav class="side-nav" aria-label="Primary navigation">${[["overview","Overview"],["planner","Planner"],["studio","Content Studio"],["settings","Settings"]].map(([key,label]) => `<button class="${activeModule === key ? "active" : ""}" data-module="${key}" data-tooltip="${label}" aria-label="${label}">${icon(key, "nav-icon")}<span>${label}</span></button>`).join("")}</nav>
       <div class="sidebar-foot"><div class="sidebar-profile"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt=""/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>${escapeHtml(state.profile.name)}</strong><small>${escapeHtml(state.profile.role)}</small></div></div><button class="sidebar-toggle" id="sidebarToggle" data-tooltip="${sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}" aria-label="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar">${icon(sidebarCollapsed ? "expand" : "collapse")}</button></div>
     </aside>
     <div class="app-main"><header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">${icon("menu")}</button><div class="page-heading"><h1>${title}</h1><p>${description}</p></div><div class="top-actions"><button class="icon-action" id="notificationButton" aria-label="Open notifications">${icon("bell")}${notifications.length ? `<b>${notifications.length}</b>` : ""}</button><div class="create-wrap"><button class="button primary" id="addTop">＋ New activity <span>⌄</span></button><div class="popover create-menu hidden" id="createMenu"><button data-create="activity"><i>✓</i><span><strong>Plan an Activity</strong><small>Calls, meetings, outreach and business development</small></span></button><button data-create="content"><i>◇</i><span><strong>Plan Content</strong><small>Social, blogs, creatives and video</small></span></button></div></div><div class="profile-wrap"><button class="profile-button" id="profileButton"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt=""/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>${escapeHtml(state.profile.name)}</strong><small>${escapeHtml(state.profile.role)}</small></div><i>⌄</i></button><div class="popover profile-menu hidden" id="profileMenu"><button data-profile-settings>My profile</button><button id="signOut">Sign out</button></div></div></div></header>
@@ -126,6 +131,7 @@ function render() {
 
   if (activeModule === "overview") renderOverview();
   else if (activeModule === "planner") renderPlanner();
+  else if (activeModule === "studio") renderContentStudio();
   else renderSettings();
   bindShellEvents();
 }
@@ -141,7 +147,13 @@ function bindShellEvents() {
   document.querySelector("#profileButton").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#profileMenu").classList.toggle("hidden"); document.querySelector("#notificationsPopover").classList.add("hidden"); document.querySelector("#createMenu").classList.add("hidden"); });
   document.querySelector("[data-profile-settings]").addEventListener("click", () => { activeModule = "settings"; settingsSection = "profile"; render(); });
   document.querySelector("#signOut").addEventListener("click", () => { localStorage.removeItem(SESSION_KEY); render(); });
-  document.querySelectorAll("[data-notification]").forEach((button) => button.addEventListener("click", () => { document.querySelector("#notificationsPopover").classList.add("hidden"); showActivityDetail(button.dataset.notification); }));
+  document.querySelectorAll("[data-notification]").forEach((button) => button.addEventListener("click", () => {
+    document.querySelector("#notificationsPopover").classList.add("hidden");
+    const activity = state.activities.find((item) => item.id === button.dataset.notification);
+    if (activity?.kind === "content" && activity.contentStatus === "Ready for Review" && activity.contentOutput) showContentReview(activity.id);
+    else if (activity?.kind === "content") showContentStudioDetail(activity.id);
+    else showActivityDetail(activity?.id);
+  }));
 }
 
 function initials(name) { return String(name || "W").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase(); }
@@ -149,7 +161,7 @@ function closeMobileSidebar() { document.querySelector("#sidebar")?.classList.re
 function notificationItems() {
   const items = [];
   for (const activity of state.activities) {
-    if (state.settings.notificationReviews !== false && activity.kind === "content" && activity.contentStatus === "Ready for Review") items.push({ id: activity.id, title: activity.title, help: "Content is ready for your review", type: "review" });
+    if (state.settings.notificationReviews !== false && activity.kind === "content" && activity.contentStatus === "Ready for Review" && activity.contentOutput) items.push({ id: activity.id, title: activity.title, help: "Content is ready for your review", type: "review" });
     else if (state.settings.notificationFollowUps !== false && isFollowUpDue(activity)) items.push({ id: activity.id, title: activity.title, help: `Follow-up due ${niceDate(activity.followUpDate)}`, type: "followup" });
     else if (state.settings.notificationOverdue !== false && activity.date < today() && progress(activity) < 100) items.push({ id: activity.id, title: activity.title, help: `Overdue · planned for ${niceDate(activity.date)}`, type: "overdue" });
     else if (state.settings.notificationPublishing !== false && activity.publicationTargets?.some((target) => target.status === "Approved" || target.status === "Scheduled")) items.push({ id: activity.id, title: activity.title, help: `${activity.publicationTargets.filter((target) => target.status === "Approved" || target.status === "Scheduled").length} publishing update${activity.publicationTargets.length === 1 ? "" : "s"}`, type: "publishing" });
@@ -230,6 +242,32 @@ function renderOverview() {
   document.querySelectorAll("[data-activity]").forEach((button) => button.addEventListener("click", () => showActivityDetail(button.dataset.activity)));
 }
 function emptyBlock(icon, title, copy) { return `<div class="module-empty"><i>${icon}</i><strong>${title}</strong><span>${copy}</span></div>`; }
+
+function studioStageLabel(activity) {
+  if (activity.contentStatus === "Draft") return "Planned";
+  if (activity.contentStatus === "In Production") return activity.generationStatus === "revising" ? "AI revising" : "AI creation";
+  return activity.contentStatus;
+}
+
+function studioStageClass(activity) { return activity.contentStatus.toLowerCase().replaceAll(" ", "-"); }
+
+function renderContentStudio() {
+  const allContent = state.activities.filter((activity) => activity.kind === "content").sort((a, b) => a.date.localeCompare(b.date) || b.updatedAt.localeCompare(a.updatedAt));
+  const query = studioSearch.trim().toLowerCase();
+  const content = allContent.filter((activity) => {
+    if (studioFilter !== "All" && activity.contentStatus !== studioFilter) return false;
+    return !query || [activity.title, activity.topic, activity.contentFormat, activity.category, ...activity.publicationTargets.map((target) => target.channel)].join(" ").toLowerCase().includes(query);
+  });
+  const stages = ["All", "Draft", "In Production", "Ready for Review", "Approved", "Scheduled", "Published"];
+  const countFor = (stage) => stage === "All" ? allContent.length : allContent.filter((activity) => activity.contentStatus === stage).length;
+  document.querySelector("#viewRoot").innerHTML = `<section class="studio-intro"><div><span class="eyebrow">Plan → Create → Review → Publish</span><h2>Your content, in one workflow</h2><p>Every item planned in WAVE appears here. AI creation and publishing will activate when their integrations are connected.</p></div><button class="button primary" id="studioPlanContent">＋ Plan content</button></section>
+    <section class="studio-controls"><div class="studio-tabs" role="tablist">${stages.map((stage) => `<button class="${studioFilter === stage ? "active" : ""}" data-studio-filter="${stage}"><span>${stage === "Draft" ? "Planned" : stage === "In Production" ? "In creation" : stage}</span><b>${countFor(stage)}</b></button>`).join("")}</div><label class="studio-search">${icon("studio")}<input id="studioSearch" type="search" placeholder="Search content" value="${escapeHtml(studioSearch)}"/></label></section>
+    <section class="surface studio-list"><header><span>Content</span><span>Publish on</span><span>Destinations</span><span>Status</span><span></span></header><div>${content.length ? content.map((activity) => `<button class="studio-row" data-studio-item="${activity.id}"><span class="studio-content-name"><i>${escapeHtml((activity.contentFormat || "C").charAt(0))}</i><span><strong>${escapeHtml(activity.topic || activity.title)}</strong><small>${escapeHtml(activity.contentFormat || "Content")} · ${escapeHtml(activity.category || "No objective")}</small></span></span><span data-label="Publish on"><strong>${niceDate(activity.date, { year: "numeric" })}</strong><small>${activity.time ? escapeHtml(activity.time) : "Time not set"}</small></span><span data-label="Destinations"><span class="studio-channels">${activity.publicationTargets.slice(0, 4).map((target) => `<i title="${escapeHtml(target.channel)}">${escapeHtml(target.channel.charAt(0))}</i>`).join("")}${activity.publicationTargets.length > 4 ? `<b>+${activity.publicationTargets.length - 4}</b>` : ""}</span><small>${activity.publicationTargets.length} selected</small></span><span data-label="Status"><i class="studio-status ${studioStageClass(activity)}">${escapeHtml(studioStageLabel(activity))}</i>${activity.contentStatus === "Draft" && activity.generationStatus === "not_connected" ? "<small>AI connection pending</small>" : ""}</span><span class="studio-row-arrow">›</span></button>`).join("") : emptyBlock("◇", studioSearch || studioFilter !== "All" ? "No matching content" : "No content planned yet", studioSearch || studioFilter !== "All" ? "Try another search or status." : "Plan your first piece of content and it will appear here automatically.")}</div></section>`;
+  document.querySelector("#studioPlanContent").addEventListener("click", () => showActivityForm(null, selectedDate, { mode: "content" }));
+  document.querySelectorAll("[data-studio-filter]").forEach((button) => button.addEventListener("click", () => { studioFilter = button.dataset.studioFilter; renderContentStudio(); saveUiPreferences(); }));
+  document.querySelector("#studioSearch").addEventListener("input", (event) => { studioSearch = event.target.value; renderContentStudio(); document.querySelector("#studioSearch")?.focus(); saveUiPreferences(); });
+  document.querySelectorAll("[data-studio-item]").forEach((button) => button.addEventListener("click", () => showContentStudioDetail(button.dataset.studioItem)));
+}
 
 function renderPlanner() {
   document.querySelector("#viewRoot").innerHTML = `<section class="module-toolbar planner-toolbar"><div class="view-switch"><button class="${viewMode === "week" ? "active" : ""}" data-view="week">Weekly Planner</button><button class="${viewMode === "month" ? "active" : ""}" data-view="month">Monthly Calendar</button></div><div class="planner-filters">${["All","Marketing","Business Development"].map((filter) => `<button class="${plannerFilter === filter ? "active" : ""}" data-planner-filter="${filter}">${filter}</button>`).join("")}</div><div class="filters"><label>Owner<select id="ownerFilter">${optionList(state.team, ownerFilter, true)}</select></label><label>Status<select id="statusFilter">${optionList(STATUSES, statusFilter, true)}</select></label></div></section><div id="plannerRoot"></div>`;
@@ -398,6 +436,7 @@ function renderWeekView() {
     if (requiresApproval && !approved) { select.value = previous; return window.alert("Approve this content before scheduling or recording publication."); }
     if (select.value === "Published" && !["Approved", "Scheduled", "Published"].includes(previous)) { select.value = previous; return window.alert("Approve or schedule this channel before marking it published."); }
     target.status = select.value;
+    target.accountStatuses?.forEach((account) => { account.status = select.value; });
     activity.updatedAt = new Date().toISOString();
     save();
   }));
@@ -435,20 +474,58 @@ function setContentStage(activity, nextStage, reviewNotes = "") {
   const previous = activity.contentStatus;
   if (["Scheduled", "Published"].includes(nextStage) && !["Approved", "Scheduled", "Published"].includes(previous)) return window.alert("Content must be explicitly approved before it can be scheduled or marked published.");
   activity.contentStatus = nextStage;
-  if (reviewNotes) activity.reviewNotes = reviewNotes;
+  if (nextStage === "Approved") activity.generationStatus = "ready";
+  if (reviewNotes) { activity.reviewNotes = reviewNotes; activity.generationStatus = "revising"; }
   const channelStage = nextStage === "Ready for Review" ? "Ready for Review" : nextStage;
-  activity.publicationTargets.forEach((target) => { if (target.status !== "Published") target.status = channelStage; });
+  activity.publicationTargets.forEach((target) => {
+    if (target.status !== "Published") target.status = channelStage;
+    target.accountStatuses?.forEach((account) => { if (account.status !== "Published") account.status = channelStage; });
+  });
   activity.history.push({ type: "content-status", from: previous, to: nextStage, note: reviewNotes, at: new Date().toISOString() });
   activity.updatedAt = new Date().toISOString();
   save();
 }
 
+function contentOutputMarkup(activity) {
+  const output = activity.contentOutput;
+  if (!output) return `<section class="studio-output-empty"><span>${icon("studio")}</span><div><strong>AI content is not available yet</strong><p>WAVE has saved the brief and publishing plan. Creation will begin automatically after an AI provider is connected.</p></div></section>`;
+  return `<section class="generated-content" aria-label="Generated content">${output.title ? `<div class="generated-block"><span>Title</span><h3>${escapeHtml(output.title)}</h3></div>` : ""}${output.body ? `<div class="generated-block"><span>Content</span><p>${escapeHtml(output.body).replace(/\n/g, "<br>")}</p></div>` : ""}${output.creativeBrief ? `<div class="generated-block"><span>Creative direction</span><p>${escapeHtml(output.creativeBrief).replace(/\n/g, "<br>")}</p></div>` : ""}${output.platformCopy.map((variant) => `<div class="generated-block platform-variant"><span>${escapeHtml(variant.channel)}${variant.account ? ` · ${escapeHtml(variant.account)}` : ""}</span><p>${escapeHtml(variant.text).replace(/\n/g, "<br>")}</p></div>`).join("")}</section>`;
+}
+
+function publishingTargetMarkup(activity) {
+  return activity.publicationTargets.map((target) => {
+    const destinations = target.channel === "Website" ? [{ name: target.destination || "Website", status: target.status }] : target.accounts.length ? target.accounts.map((account) => ({ name: account, status: target.accountStatuses?.find((item) => item.account === account)?.status || target.status })) : [{ name: "Account not selected", status: target.status }];
+    return destinations.map((destination) => `<div class="publishing-target"><i>${escapeHtml(target.channel.charAt(0))}</i><span><strong>${escapeHtml(target.channel)}</strong><small>${escapeHtml(destination.name)}</small></span><b class="studio-status ${destination.status.toLowerCase().replaceAll(" ", "-")}">${escapeHtml(destination.status)}</b></div>`).join("");
+  }).join("");
+}
+
+function showContentStudioDetail(id) {
+  const activity = state.activities.find((item) => item.id === id && item.kind === "content");
+  if (!activity) return;
+  const canReview = activity.contentStatus === "Ready for Review" && Boolean(activity.contentOutput);
+  const integrationMessage = activity.contentStatus === "Draft" && activity.generationStatus === "not_connected"
+    ? `<div class="integration-state"><i>◇</i><span><strong>Ready for AI creation</strong><small>The brief is complete. AI generation will start automatically once the integration is connected.</small></span></div>`
+    : activity.contentStatus === "Approved" ? `<div class="integration-state approved"><i>✓</i><span><strong>Approved and ready to schedule</strong><small>Each selected destination is prepared for the publishing integration.</small></span></div>` : "";
+  openModal(`<aside class="activity-drawer content-studio-drawer" role="dialog" aria-modal="true"><header class="drawer-head"><div><div class="eyebrow">${escapeHtml(activity.contentFormat || "Content")}</div><h2>${escapeHtml(activity.topic || activity.title)}</h2></div><button class="close-button" data-close>×</button></header><div class="drawer-badges"><span class="studio-status ${studioStageClass(activity)}">${escapeHtml(studioStageLabel(activity))}</span><span class="content-date">${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</span></div>${integrationMessage}
+    <section class="content-brief"><header><h3>Content brief</h3><button class="text-button" id="editContentPlan">Edit plan</button></header><div><span>Objective</span><strong>${escapeHtml(activity.category || "Not set")}</strong></div><div><span>Publishing date</span><strong>${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</strong></div>${activity.additionalDetails ? `<p>${escapeHtml(activity.additionalDetails).replace(/\n/g, "<br>")}</p>` : ""}</section>
+    <section class="studio-drawer-section"><header><h3>Content output</h3>${activity.contentOutput?.generatedAt ? `<small>Generated ${niceDate(activity.contentOutput.generatedAt.slice(0, 10), { year: "numeric" })} · Revision ${activity.contentOutput.revision}</small>` : ""}</header>${contentOutputMarkup(activity)}</section>
+    ${activity.reviewNotes ? `<div class="review-note"><strong>Latest change request</strong><p>${escapeHtml(activity.reviewNotes)}</p></div>` : ""}
+    <section class="studio-drawer-section"><header><h3>Publishing destinations</h3><small>Status is tracked per account</small></header><div class="publishing-targets">${publishingTargetMarkup(activity)}</div></section>
+    ${(activity.resources || activity.attachments.length) ? `<section class="studio-drawer-section"><header><h3>References</h3></header>${resourceLinks(activity.resources)}${attachmentList(activity.attachments)}</section>` : ""}
+    <div class="drawer-actions"><button class="button" id="editContentPlanBottom">Edit plan</button>${canReview ? '<button class="button primary" id="reviewStudioContent">Review content</button>' : ""}<button class="button ${canReview ? "" : "primary"}" data-close>Done</button></div></aside>`, true);
+  const edit = () => showActivityForm(id);
+  overlay.querySelector("#editContentPlan").addEventListener("click", edit);
+  overlay.querySelector("#editContentPlanBottom").addEventListener("click", edit);
+  overlay.querySelector("#reviewStudioContent")?.addEventListener("click", () => showContentReview(id));
+}
+
 function showContentReview(id) {
   const activity = state.activities.find((item) => item.id === id && item.kind === "content");
   if (!activity) return;
-  openModal(`<article class="modal content-review-modal" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">Content preview</div><h2>${escapeHtml(activity.topic || activity.title)}</h2><p class="modal-description">Review the plan and production context. WAVE does not generate or publish content from this preview.</p></div><button class="close-button" data-close>×</button></header><div class="content-preview-card"><div><span>Objective</span><strong>${escapeHtml(activity.category || "Not set")}</strong></div><div><span>Format</span><strong>${escapeHtml(activity.contentFormat || "Not set")}</strong></div><div><span>Publishing date</span><strong>${niceDate(activity.date, { year: "numeric" })}</strong></div><div><span>Channels</span><strong>${activity.publicationTargets.map((target) => escapeHtml(target.channel)).join(", ")}</strong></div></div>${activity.additionalDetails ? `<p class="preview-description">${escapeHtml(activity.additionalDetails).replace(/\n/g, "<br>")}</p>` : ""}<label class="field review-feedback">Review feedback<textarea id="reviewFeedback" rows="3" placeholder="Required when requesting changes">${escapeHtml(activity.reviewNotes || "")}</textarea></label><div class="form-actions"><button class="button" id="requestChanges">Request changes</button><button class="button primary" id="approveContent">Approve content</button></div></article>`);
-  overlay.querySelector("#approveContent").addEventListener("click", () => { setContentStage(activity, "Approved"); closeModal(); render(); showActivityDetail(id); });
-  overlay.querySelector("#requestChanges").addEventListener("click", () => { const feedback = overlay.querySelector("#reviewFeedback").value.trim(); if (!feedback) return window.alert("Add feedback before requesting changes."); setContentStage(activity, "In Production", feedback); closeModal(); render(); showActivityDetail(id); });
+  if (!activity.contentOutput) return showContentStudioDetail(id);
+  openModal(`<article class="modal content-review-modal" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">Content review</div><h2>${escapeHtml(activity.topic || activity.title)}</h2><p class="modal-description">Review the actual AI output before it can move to publishing.</p></div><button class="close-button" data-close>×</button></header><div class="review-meta"><span>${escapeHtml(activity.contentFormat || "Content")}</span><span>${activity.publicationTargets.map((target) => escapeHtml(target.channel)).join(" · ")}</span><span>${niceDate(activity.date, { year: "numeric" })}</span></div>${contentOutputMarkup(activity)}<label class="field review-feedback">Change request<textarea id="reviewFeedback" rows="3" placeholder="Describe exactly what the AI should revise">${escapeHtml(activity.reviewNotes || "")}</textarea></label><div class="form-actions"><button class="button" id="requestChanges">Request changes</button><button class="button primary" id="approveContent">Approve content</button></div></article>`);
+  overlay.querySelector("#approveContent").addEventListener("click", () => { setContentStage(activity, "Approved"); closeModal(); render(); showContentStudioDetail(id); });
+  overlay.querySelector("#requestChanges").addEventListener("click", () => { const feedback = overlay.querySelector("#reviewFeedback").value.trim(); if (!feedback) return window.alert("Add feedback before requesting changes."); setContentStage(activity, "In Production", feedback); closeModal(); render(); showContentStudioDetail(id); });
 }
 
 function showActivityExtras(id) {
@@ -579,6 +656,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   const initialObjective = activity?.category || state.contentObjectives[0];
   const contentObjectiveOptions = Array.from(new Set([...state.contentObjectives, ...(activity?.category ? [activity.category] : [])]));
   let selectedFormat = activity?.contentFormat || CONTENT_FORMATS[0];
+  let draftAttachments = activity?.attachments.map((file) => ({ ...file })) || [];
   const contentFormatOptions = Array.from(new Set([...CONTENT_FORMATS, ...(activity?.contentFormat ? [activity.contentFormat] : [])]));
   const initialTemplate = isContent ? state.contentTemplates[selectedFormat] : state.activityTemplates[initialActivityType];
   let draftItems = activity ? activity.items.map((item) => ({ ...item })) : (initialTemplate || []).map((label) => ({ id: uid(), label, done: false }));
@@ -594,6 +672,10 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
         <label class="field">Content type<select id="contentFormat">${contentFormatOptions.map((format) => `<option ${selectedFormat === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>
         <label class="field">Content objective<select id="activityCategory">${contentObjectiveOptions.map((objective) => `<option ${initialObjective === objective ? "selected" : ""}>${escapeHtml(objective)}</option>`).join("")}</select></label>
         <label class="field compact-date-field">Publishing date<input id="activityDate" type="date" required value="${activity?.date || defaultDate}"/></label>
+        <label class="field">Publishing time <span class="field-help">Optional</span><input id="activityTime" type="time" value="${escapeHtml(activity?.time || "")}"/></label>
+        <label class="field span-2">Instructions for AI <span class="field-help">Optional</span><textarea id="contentInstructions" rows="3" placeholder="Tone, audience, key points, CTA or anything AI should follow">${escapeHtml(activity?.additionalDetails || "")}</textarea></label>
+        <label class="field span-2">Reference links <span class="field-help">Optional</span><textarea id="contentResources" rows="2" placeholder="Add one link per line">${escapeHtml(activity?.resources || "")}</textarea></label>
+        <section class="content-reference-files span-2"><div><strong>Reference files</strong><small>Images, documents or examples · 1.5 MB each / 3 MB total</small></div><label class="file-input">＋ Add files<input id="contentAttachmentInput" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt"/></label><div id="contentAttachmentEditor"></div><p class="form-error hidden" id="contentAttachmentError"></p></section>
       </div>
     </section>
     <section class="content-form-step" data-content-step="2">
@@ -668,6 +750,12 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
       overlay.querySelector("#publishingError").classList.add("hidden");
     });
   }
+  function drawContentAttachments() {
+    const editor = overlay.querySelector("#contentAttachmentEditor");
+    if (!editor) return;
+    editor.innerHTML = draftAttachments.length ? `<div class="attachment-editor">${draftAttachments.map((file, index) => `<div><span>▣</span><strong>${escapeHtml(file.name)}</strong><small>${Math.ceil(file.size / 1024)} KB</small><button type="button" data-remove-content-file="${index}" aria-label="Remove ${escapeHtml(file.name)}">×</button></div>`).join("")}</div>` : '<p class="empty-copy">No reference files added.</p>';
+    editor.querySelectorAll("[data-remove-content-file]").forEach((button) => button.addEventListener("click", () => { draftAttachments.splice(Number(button.dataset.removeContentFile), 1); drawContentAttachments(); }));
+  }
   function updateRelevantFields() {
     if (isContent) return;
     const type = overlay.querySelector("#activityType").value;
@@ -680,7 +768,15 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
     overlay.querySelector("#relevantFields").classList.toggle("hidden", !showContact && !showMeeting && !showLocation);
   }
 
-  drawChecklist(); drawPublishing(); updateRelevantFields();
+  drawChecklist(); drawPublishing(); drawContentAttachments(); updateRelevantFields();
+  overlay.querySelector("#contentAttachmentInput")?.addEventListener("change", async (event) => {
+    const error = overlay.querySelector("#contentAttachmentError"); error.classList.add("hidden");
+    for (const file of event.target.files) {
+      if (file.size > 1_500_000 || draftAttachments.reduce((sum, item) => sum + item.size, 0) + file.size > 3_000_000) { error.textContent = `${file.name} exceeds the attachment limit.`; error.classList.remove("hidden"); continue; }
+      draftAttachments.push(await readFile(file));
+    }
+    event.target.value = ""; drawContentAttachments();
+  });
   overlay.querySelector("#addChecklistItem")?.addEventListener("click", () => { draftItems.push({ id: uid(), label: "", done: false }); drawChecklist(); checklistEditor.querySelector(`[data-check-input="${draftItems.length - 1}"]`)?.focus(); });
   recurrenceSelect.addEventListener("change", () => overlay.querySelector("#weekdayPicker").classList.toggle("hidden", recurrenceSelect.value !== "weekdays"));
   if (isContent) {
@@ -721,16 +817,20 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
       date: overlay.querySelector("#activityDate").value, time: overlay.querySelector("#activityTime")?.value || "", priority: overlay.querySelector("#activityPriority")?.value || activity?.priority || "Medium",
       activityType: type, contentFormat: isContent ? selectedFormat : "", contentStatus: isContent ? activity?.contentStatus || "Draft" : "Draft",
       category: isContent ? overlay.querySelector("#activityCategory").value : activity?.category || "", topic,
-      additionalDetails: isContent ? activity?.additionalDetails || "" : overlay.querySelector("#additionalDetails").value.trim(),
+      additionalDetails: isContent ? overlay.querySelector("#contentInstructions").value.trim() : overlay.querySelector("#additionalDetails").value.trim(),
       contactDetails: overlay.querySelector("#contactDetails")?.value.trim() || "", meetingLink: overlay.querySelector("#meetingLink")?.value.trim() || "", location: overlay.querySelector("#activityLocation")?.value.trim() || "",
       platform: isContent ? activity?.platform || "" : overlay.querySelector("#contactDetails")?.value.trim() || overlay.querySelector("#activityLocation")?.value.trim() || "",
       blogType: isContent ? draftTargets.find((target) => target.channel === "Website")?.destination || "" : activity?.blogType || "",
-      publicationTargets: isContent ? draftTargets.map((target) => ({ channel: target.channel, status: target.status || "Draft", accounts: target.accounts || [], destination: target.destination || "" })) : [],
+      resources: isContent ? overlay.querySelector("#contentResources").value.trim() : activity?.resources || "",
+      attachments: isContent ? draftAttachments : activity?.attachments || [],
+      generationStatus: isContent ? activity?.generationStatus || "not_connected" : activity?.generationStatus,
+      contentOutput: isContent ? activity?.contentOutput || null : activity?.contentOutput,
+      publicationTargets: isContent ? draftTargets.map((target) => ({ channel: target.channel, status: target.status || "Draft", accounts: target.accounts || [], accountStatuses: target.accountStatuses || [], destination: target.destination || "" })) : [],
       items: draftItems.filter((item) => item.label.trim()).map((item) => ({ ...item, label: item.label.trim() })),
     };
     const recurrence = { frequency: recurrenceSelect.value, until: overlay.querySelector("#recurrenceUntil").value, weekdays: [...overlay.querySelectorAll("#weekdayPicker input:checked")].map((input) => Number(input.value)) };
     const saved = editing ? updateActivity(id, payload, { recurrence, scope: overlay.querySelector("#editScope")?.value || "occurrence" }) : addActivity(payload, recurrence);
-    selectedDate = saved.date; monthStart = firstOfMonth(saved.date); weekStart = startOfWeek(saved.date); closeModal(); render();
+    selectedDate = saved.date; monthStart = firstOfMonth(saved.date); weekStart = startOfWeek(saved.date); if (isContent && !editing) { activeModule = "studio"; studioFilter = "All"; } closeModal(); render();
   });
 }
 

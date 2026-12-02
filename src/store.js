@@ -18,7 +18,27 @@ const normalizePublicationTarget = (target) => {
   const channel = normalizeMarketingChannel(target?.channel);
   const accounts = Array.isArray(target?.accounts) ? Array.from(new Set(target.accounts.map(cleanText).filter(Boolean))) : [];
   const legacyDestination = channel === "Website" && ["Life at Webster", "General Blog"].includes(cleanText(target?.blogType)) ? cleanText(target.blogType) : "";
-  return { channel, status: normalizeLifecycle(target?.status, "Draft"), accounts, destination: cleanText(target?.destination) || legacyDestination };
+  const status = normalizeLifecycle(target?.status, "Draft");
+  const savedAccountStatuses = new Map((Array.isArray(target?.accountStatuses) ? target.accountStatuses : []).map((item) => [cleanText(item?.account), normalizeLifecycle(item?.status, status)]));
+  const accountStatuses = accounts.map((account) => ({ account, status: savedAccountStatuses.get(account) || status }));
+  return { channel, status, accounts, accountStatuses, destination: cleanText(target?.destination) || legacyDestination };
+};
+const normalizeContentOutput = (output) => {
+  if (!output || typeof output !== "object") return null;
+  const platformCopy = Array.isArray(output.platformCopy) ? output.platformCopy.map((item) => ({
+    channel: cleanText(item?.channel),
+    account: cleanText(item?.account),
+    text: String(item?.text || ""),
+  })).filter((item) => item.channel && item.text.trim()) : [];
+  const normalized = {
+    title: cleanText(output.title),
+    body: String(output.body || ""),
+    creativeBrief: String(output.creativeBrief || ""),
+    platformCopy,
+    generatedAt: cleanText(output.generatedAt),
+    revision: Math.max(1, Number(output.revision || 1)),
+  };
+  return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length ? normalized : null;
 };
 
 export function normalizeActivity(activity = {}) {
@@ -45,6 +65,8 @@ export function normalizeActivity(activity = {}) {
     meetingLink: cleanText(activity.meetingLink),
     location: cleanText(activity.location),
     reviewNotes: String(activity.reviewNotes || ""),
+    generationStatus: ["not_connected", "queued", "generating", "ready", "revising", "failed"].includes(activity.generationStatus) ? activity.generationStatus : "not_connected",
+    contentOutput: normalizeContentOutput(activity.contentOutput),
     blogType: cleanText(activity.blogType) || (activity.platform === "Life at Webster Blog" ? "Life at Webster" : activity.platform === "General Blog" ? "General Blog" : ""),
     topic: cleanText(activity.topic),
     additionalDetails: cleanText(activity.additionalDetails),
@@ -141,7 +163,7 @@ function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Busi
     make(-3, "Send the quarterly care-plan review", "Past Client Development", { completed: 6, platform: "Email", activityType: "Review", category: "Retention", outcome: "Renewal confirmed for another quarter." }),
   ];
   const recurrence = normalizeSchedule({ id: recurrenceId, frequency: "weekly", startDate: recurringDate, template: { title: "Friday pipeline and follow-up review", vertical: "Existing Network", owner: team[0], priority: "Medium", platform: "Meeting", activityType: "Review", category: "Relationship", additionalDetails: "Review every open conversation and set the next action.", fixed: true, checklist: VERTICAL_TEMPLATES["Existing Network"] } });
-  return { schemaVersion: 6, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
+  return { schemaVersion: 7, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
 }
 
 function readState() {
@@ -151,7 +173,7 @@ function readState() {
       const activities = stored.activities.map(normalizeActivity);
       return {
         ...stored,
-        schemaVersion: 6,
+        schemaVersion: 7,
         activities,
         recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule) : [],
         team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
@@ -174,11 +196,11 @@ export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)
 
 function normalizedState(source) {
   if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 6) throw new Error("This backup was created by a newer version of WAVE.");
+  if (Number(source.schemaVersion || 1) > 7) throw new Error("This backup was created by a newer version of WAVE.");
   if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
   const activities = source.activities.map(normalizeActivity);
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     activities,
     recurrences: (source.recurrences || []).map(normalizeSchedule),
     team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),

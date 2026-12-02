@@ -63,6 +63,9 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.waitForTimeout(250);
   await page.screenshot({ path: "test-results/wave-content-form.png", fullPage: true });
   await expect(page.locator("#activityTopic")).toBeVisible();
+  await expect(page.locator("#contentInstructions")).toBeVisible();
+  await expect(page.locator("#contentResources")).toBeVisible();
+  await expect(page.locator("#contentAttachmentInput")).toBeAttached();
   await expect(page.locator("#activityCategory")).toContainText("Brand Awareness");
   await expect(page.getByText("Content Details", { exact: true })).toBeVisible();
   await expect(page.locator("#activityPriority, .production-checklist, .more-options")).toHaveCount(0);
@@ -87,6 +90,21 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.locator("#overlay").getByRole("button", { name: "Plan content", exact: true }).click();
 
+  await expect(page.getByRole("heading", { name: "Content Studio", exact: true })).toBeVisible();
+  await expect(page.locator(".studio-row").filter({ hasText: "Multi-channel launch proof" })).toBeVisible();
+  await page.screenshot({ path: "test-results/wave-content-studio.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const dismissStudioBriefing = page.getByRole("button", { name: "Dismiss", exact: true });
+  if (await dismissStudioBriefing.isVisible()) await dismissStudioBriefing.click();
+  await page.screenshot({ path: "test-results/wave-content-studio-mobile.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator(".studio-row").filter({ hasText: "Multi-channel launch proof" }).click();
+  await expect(page.getByText("AI content is not available yet", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve content" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
   await page.getByRole("button", { name: /Planner/ }).click();
   await expect(page.getByText("Connected execution board")).toBeVisible();
   await expect(page.getByText("Publishing channel", { exact: true })).toHaveCount(6);
@@ -99,6 +117,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   expect(created[0].contentFormat).toBe("Video");
   expect(created[0].publicationTargets.map((target) => target.channel).sort()).toEqual(["LinkedIn", "Website", "YouTube"]);
   expect(created[0].publicationTargets.filter((target) => target.channel !== "Website").every((target) => target.accounts.includes("Webster Solutions"))).toBeTruthy();
+  expect(created[0].publicationTargets.filter((target) => target.channel !== "Website").every((target) => target.accountStatuses[0].status === "Draft")).toBeTruthy();
   expect(created[0].publicationTargets.find((target) => target.channel === "Website").destination).toBe("General Blog");
   expect(created[0].publicationTargets.every((target) => target.status === "Draft")).toBeTruthy();
   const linkedInStatus = page.locator('.week-card:has([data-inline-title][value="Multi-channel launch proof"]):has([data-channel="LinkedIn"]) select');
@@ -112,17 +131,30 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.getByRole("button", { name: "Submit for review" }).click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.locator("#notificationButton").click();
+  await expect(page.locator("#notificationsPopover").getByText("Content is ready for your review", { exact: true })).toHaveCount(0);
+  await page.locator("#notificationButton").click();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("growth30.planner.v1"));
+    const item = data.activities.find((activity) => activity.title === "Multi-channel launch proof");
+    item.generationStatus = "ready";
+    item.contentOutput = { title: "Multi-channel launch proof", body: "A real generated draft for review.", creativeBrief: "Use a clear product-led visual.", platformCopy: [{ channel: "LinkedIn", account: "Webster Solutions", text: "Launch with proof, not promises." }], generatedAt: "2026-12-02", revision: 1 };
+    localStorage.setItem("growth30.planner.v1", JSON.stringify(data));
+  });
+  await page.reload();
+  const dismissReloadBriefing = page.getByRole("button", { name: "Dismiss", exact: true });
+  if (await dismissReloadBriefing.isVisible()) await dismissReloadBriefing.click();
+  await page.locator("#notificationButton").click();
   await expect(page.locator("#notificationsPopover").getByText("Content is ready for your review", { exact: true })).toBeVisible();
   await page.locator('#notificationsPopover [data-notification]').filter({ hasText: "Multi-channel launch proof" }).click();
-  await expect(page.getByRole("button", { name: "Preview & review" })).toBeVisible();
-  await page.getByRole("button", { name: "Preview & review" }).click();
-  await expect(page.getByRole("heading", { name: "Multi-channel launch proof" })).toBeVisible();
+  await expect(page.locator(".content-review-modal h2")).toHaveText("Multi-channel launch proof");
+  await expect(page.getByText("A real generated draft for review.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Approve content" }).click();
-  await expect(page.locator(".drawer-badges .status-pill")).toHaveText("Approved");
+  await expect(page.locator(".drawer-badges .studio-status")).toHaveText("Approved");
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await linkedInStatus.selectOption("Published");
   const published = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities.find((activity) => activity.title === "Multi-channel launch proof"));
   expect(published.publicationTargets.find((target) => target.channel === "LinkedIn").status).toBe("Published");
+  expect(published.publicationTargets.find((target) => target.channel === "LinkedIn").accountStatuses[0].status).toBe("Published");
   await page.screenshot({ path: "test-results/wave-planner.png", fullPage: true });
 
   await expect(page.locator(".view-switch button")).toHaveCount(2);
@@ -165,8 +197,8 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
   });
   await page.goto("/");
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(migrated.schemaVersion).toBe(6);
-  expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], destination: "" }]);
+  expect(migrated.schemaVersion).toBe(7);
+  expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], accountStatuses: [], destination: "" }]);
 });
 
 test("planner view, period and filters persist across reloads", async ({ page }) => {
@@ -283,6 +315,16 @@ test("recurring content repeats the schedule with blank topics and supports chan
   await page.locator('.week-card:has([data-inline-title][value="Founder insight series"]) [data-weekly-open]').click();
   await page.getByRole("button", { name: "Start production" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("growth30.planner.v1"));
+    const item = data.activities.find((activity) => activity.title === "Founder insight series");
+    item.generationStatus = "ready";
+    item.contentOutput = { body: "A founder insight draft.", platformCopy: [{ channel: "LinkedIn", account: "Webster Solutions", text: "Consistency compounds." }], generatedAt: "2026-12-02", revision: 1 };
+    localStorage.setItem("growth30.planner.v1", JSON.stringify(data));
+  });
+  await page.reload();
+  await page.locator('.week-card:has([data-inline-title][value="Founder insight series"]) [data-weekly-open]').click();
   await page.getByRole("button", { name: "Preview & review" }).click();
   await page.locator("#reviewFeedback").fill("Strengthen the opening and add a concrete example.");
   await page.getByRole("button", { name: "Request changes" }).click();
@@ -318,7 +360,7 @@ test("typography remains readable and contained at 100% zoom", async ({ page }) 
   expect(typeStyles.label.size).toBeGreaterThanOrEqual(11);
   expect(typeStyles.activityMeta.lineHeight).toBeGreaterThanOrEqual(typeStyles.activityMeta.size * 1.35);
 
-  for (const module of ["planner", "settings", "overview"]) {
+  for (const module of ["planner", "studio", "settings", "overview"]) {
     await page.locator(`[data-module="${module}"]`).click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
