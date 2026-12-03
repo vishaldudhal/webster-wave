@@ -144,6 +144,12 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   expect(studioType.secondary).toBeGreaterThanOrEqual(12);
   expect(studioType.status).toBeGreaterThanOrEqual(11);
   await page.screenshot({ path: "test-results/wave-content-studio.png", fullPage: true });
+  const studioBottomGap = await page.evaluate(() => {
+    const content = document.querySelector(".content-studio");
+    const list = document.querySelector(".studio-list");
+    return Math.round(content.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom);
+  });
+  expect(studioBottomGap).toBe(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   const dismissStudioBriefing = page.getByRole("button", { name: "Dismiss", exact: true });
