@@ -28,6 +28,8 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await expect(page.locator(".sidebar-brand .brand-lockup-image")).toBeVisible();
   await expect(page.locator(".sidebar-brand .brand-lockup-image")).toHaveAttribute("src", "/brand/wave-momentum-lockup-light.svg");
   await expect(page.locator(".sidebar-brand .momentum-mark")).toBeHidden();
+  const profileEdgeGap = await page.evaluate(() => Math.round(window.innerWidth - document.querySelector(".profile-button").getBoundingClientRect().right));
+  expect(profileEdgeGap).toBeLessThanOrEqual(10);
   await expect(page.locator("#viewRoot").getByRole("button", { name: /Add activity/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Open planner/ })).toBeVisible();
   await expect(page.locator(".app-main > .footer")).toHaveCount(0);
