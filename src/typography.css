@@ -349,3 +349,314 @@ strong {
   .studio-content-name strong { font-size: 12px; }
   .studio-row small { font-size: 10px; }
 }
+
+/* Application-wide readability baseline
+ * This final layer intentionally replaces legacy micro-type across every
+ * product surface without changing component structure or behaviour.
+ */
+:root {
+  --type-caption: 12px;
+  --type-label: 13px;
+  --type-body: 14px;
+  --type-subheading: 16px;
+  --type-heading: 21px;
+  --type-page: 25px;
+  --text-secondary: #4b5a51;
+  --muted: #536158;
+}
+
+body { color: var(--ink); font-size: var(--type-body); }
+small { font-weight: 500; }
+input::placeholder,
+textarea::placeholder { color: #68766d; opacity: 1; }
+
+.page-heading p,
+.subtitle,
+.modal-description,
+.small,
+.field-help,
+.section-title span,
+.empty-state,
+.module-empty,
+.notifications-popover small,
+.snapshot-heading p,
+.snapshot-progress small,
+.snapshot-metric span,
+.dashboard-panel-head > span,
+.focus-copy > small,
+.focus-owner small,
+.focus-empty small,
+.outcome-grid small,
+.upcoming-compact button > span small,
+.compact-empty,
+.planner-day span,
+.planner-row-label small,
+.week-card small,
+.week-card select,
+.week-status,
+.day-summary,
+.day-empty,
+.legend,
+.activity-meta,
+.activity-name small,
+.day-cell span,
+.topic-cell small,
+.weekly-table td > small,
+.weekly-summary,
+.table-footer,
+.settings-card header p,
+.template-grid small,
+.settings-toggle small,
+.detail-grid span,
+.context-card span,
+.progress-hero small,
+.followup-check small,
+.activity-history p,
+.briefing-focus small,
+.briefing-callout span,
+.data-action p,
+.restore-preview span,
+.attachment-list small,
+.attachment-editor small,
+.create-menu small,
+.settings-page-head p,
+.settings-stack p,
+.data-row p,
+.profile-photo-field small,
+.integration-card p,
+.integration-note,
+.production-checklist .checklist-heading small,
+.additional-details summary small {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.field,
+.filters label,
+.owner-filter,
+.planner-corner,
+.planner-day strong,
+.activity-table-head,
+.weekly-table th,
+.member-table > header,
+.detail-grid span,
+.context-card span {
+  color: #46554c;
+  font-weight: 600;
+}
+
+/* Badges and compact state labels */
+.status-pill,
+.table-status,
+.priority-badge,
+.kind-pill,
+.member-status,
+.studio-status,
+.week-status,
+.carried-tag,
+.followup-tag,
+.you-tag,
+.progress-value {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* Shell, notifications, and menus */
+.brand-copy span,
+.workspace-badge small,
+.sidebar-profile small { color: #d1ded6; font-size: 12px; font-weight: 500; }
+.workspace-badge strong,
+.sidebar-profile strong { font-size: 13px; }
+.side-nav button { font-size: 13px; }
+.profile-button > span,
+.profile-button small,
+.notifications-popover header span,
+.notifications-popover small { font-size: 12px; }
+.profile-button strong,
+.notifications-popover strong,
+.notifications-popover > .briefing-entry span strong { font-size: 13px; }
+.create-menu strong { font-size: 14px; }
+.create-menu small { font-size: 12px; }
+
+/* Overview */
+.snapshot-heading p,
+.dashboard-panel-head > span,
+.dashboard-panel-head > button,
+.snapshot-progress small,
+.snapshot-metric span,
+.focus-copy > small,
+.focus-owner small,
+.focus-empty small,
+.outcome-grid small,
+.upcoming-compact button > span small,
+.compact-empty,
+.vertical-legend b { font-size: 12px; }
+.momentum-day > strong,
+.momentum-day > span,
+.upcoming-compact time span,
+.vertical-legend small { font-size: 11px; }
+.focus-copy > strong,
+.upcoming-compact button > span strong { font-size: 13px; }
+.curated-heading p { color: #4b5a51; font-size: 13px; font-weight: 500; }
+.glance-summary span,
+.glance-summary small { color: #4b5a51; font-size: 12px; font-weight: 500; }
+.segmented-control button,
+.range-control button { color: #46554c; font-size: 12px; }
+.trend-grid text,
+.trend-dates text { fill: #5b6960; font-size: 11px; }
+.trend-empty p,
+.attention-empty p { color: #4b5a51; font-size: 12px; font-weight: 500; }
+.attention-copy em { font-size: 12px; }
+.attention-copy strong { font-size: 14px; }
+.attention-copy small { color: #4b5a51; font-size: 12px; font-weight: 500; }
+
+/* Planner and activity surfaces */
+.filters label,
+.owner-filter,
+.planner-corner,
+.planner-day strong,
+.planner-day span,
+.planner-row-label small,
+.week-card small,
+.week-card select,
+.weekday,
+.month-tag,
+.day-count,
+.day-summary,
+.day-empty,
+.legend,
+.day-progress > div:first-child,
+.activity-meta,
+.activity-table-head,
+.activity-name small,
+.weekly-table th,
+.day-cell span,
+.topic-cell small,
+.weekly-table td > small,
+.weekly-summary,
+.table-footer { font-size: 12px; }
+.planner-row-label strong,
+.week-card input,
+.week-card button,
+.day-number,
+.activity-table-row,
+.weekly-table td { font-size: 13px; }
+.activity-title,
+.activity-name strong,
+.day-cell strong { font-size: 14px; }
+.planner-row-label i,
+.avatar-mini,
+.owner-avatar { font-size: 11px; }
+
+/* Settings and detail panels */
+.settings-card header p,
+.template-grid small,
+.settings-toggle small,
+.day-toggles span,
+.holiday-list > span,
+.data-facts,
+.progress-hero small,
+.followup-check small,
+.activity-history p,
+.briefing-focus > span,
+.briefing-focus small,
+.briefing-callout span,
+.attachment-list small,
+.attachment-editor small,
+.form-error,
+.member-table > header,
+.integration-card p,
+.integration-card > span,
+.integration-note { font-size: 12px; }
+.settings-list strong,
+.template-grid strong,
+.settings-toggle strong,
+.publish-channel label,
+.publish-channel select,
+.publication-list strong,
+.publication-list i,
+.detail-grid strong,
+.context-card strong,
+.progress-hero > div:first-child,
+.check-row,
+.followup-check strong,
+.briefing-focus strong,
+.briefing-callout strong,
+.attachment-list strong,
+.attachment-editor strong,
+.member-table > div { font-size: 13px; }
+.context-card p,
+.notes-copy,
+.empty-copy,
+.resource-list a,
+.resource-list span { color: #35443b; font-size: 13px; }
+.settings-stack p,
+.data-row p { font-size: 13px; }
+.integration-card h3 { font-size: 14px; }
+
+/* Forms and both Plan Content steps */
+.form-modal .eyebrow { color: #526158; font-size: 12px; }
+.form-modal .field { color: #3f4e45; font-size: 13px; font-weight: 600; }
+.form-modal .field-help { color: #536158; font-size: 12px; font-weight: 500; }
+.form-modal .field input,
+.form-modal .field select,
+.form-modal .field textarea { color: #213128; font-size: 14px; }
+.form-modal .field input::placeholder,
+.form-modal .field textarea::placeholder { color: #68766d; }
+.content-step-indicator span { color: #4f5e55; font-size: 13px; }
+.content-step-indicator span i { font-size: 12px; }
+.content-step-heading > span { color: #476451; font-size: 12px; }
+.content-step-heading h3 { font-size: 19px; }
+.content-step-heading p { color: #4b5a51; font-size: 13px; font-weight: 500; }
+.publishing-step-section > .section-title h3,
+.recurrence-step-section > .section-title h3 { font-size: 15px; }
+.publishing-step-section > .section-title span,
+.recurrence-step-section > .section-title span,
+.channel-accounts > span,
+.website-destination,
+.content-reference-files small,
+.content-reference-files .empty-copy { color: #4f5e55; font-size: 12px; font-weight: 500; }
+.channel-picker .publish-channel span,
+.content-reference-files strong { font-size: 14px; }
+.channel-accounts strong,
+.website-destination select { font-size: 13px; }
+.channel-accounts i { font-size: 11px; }
+
+/* Content Studio list and content details drawer */
+.studio-intro .eyebrow { font-size: 12px; }
+.studio-intro h2 { font-size: 21px; }
+.studio-intro p { color: #46554c; font-size: 13px; font-weight: 500; }
+.studio-tabs button,
+.studio-search input { color: #46554c; font-size: 13px; }
+.studio-tabs button b { font-size: 11px; }
+.studio-list > header { color: #4f5e55; font-size: 12px; }
+.studio-row strong { font-size: 13px; }
+.studio-content-name strong { font-size: 14px; }
+.studio-row small { color: #4b5a51; font-size: 12px; font-weight: 500; }
+.studio-content-name > i { font-size: 13px; }
+.studio-channels i,
+.studio-channels b { font-size: 11px; }
+.studio-status { font-size: 11px; }
+.content-date { color: #46554c; font-size: 12px; font-weight: 500; }
+.integration-state strong { font-size: 13px; }
+.integration-state small { color: #46554c; font-size: 12px; font-weight: 500; }
+.content-brief h3,
+.studio-drawer-section h3 { font-size: 15px; }
+.content-brief > div span,
+.studio-drawer-section > header small,
+.generated-block > span { color: #4f5e55; font-size: 12px; font-weight: 600; }
+.content-brief > div strong,
+.publishing-target strong { font-size: 13px; }
+.content-brief > p,
+.studio-output-empty p,
+.publishing-target small,
+.review-meta span { color: #46554c; font-size: 12px; font-weight: 500; }
+.studio-output-empty strong { font-size: 14px; }
+.generated-block p { color: #2e3d34; font-size: 13px; }
+.publishing-target > i { font-size: 11px; }
+
+@media (max-width: 600px) {
+  .content-step-indicator span { font-size: 12px; }
+  .studio-content-name strong { font-size: 14px; }
+  .studio-row small { font-size: 12px; }
+}

@@ -131,11 +131,11 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
     const size = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
     return { filter: size(".studio-tabs button"), header: size(".studio-list > header"), title: size(".studio-content-name strong"), secondary: size(".studio-row small"), status: size(".studio-status") };
   });
-  expect(studioType.filter).toBeGreaterThanOrEqual(12);
-  expect(studioType.header).toBeGreaterThanOrEqual(11);
-  expect(studioType.title).toBeGreaterThanOrEqual(13);
-  expect(studioType.secondary).toBeGreaterThanOrEqual(11);
-  expect(studioType.status).toBeGreaterThanOrEqual(10);
+  expect(studioType.filter).toBeGreaterThanOrEqual(13);
+  expect(studioType.header).toBeGreaterThanOrEqual(12);
+  expect(studioType.title).toBeGreaterThanOrEqual(14);
+  expect(studioType.secondary).toBeGreaterThanOrEqual(12);
+  expect(studioType.status).toBeGreaterThanOrEqual(11);
   await page.screenshot({ path: "test-results/wave-content-studio.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -147,6 +147,12 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.locator(".studio-row").filter({ hasText: "Multi-channel launch proof" }).click();
   await expect(page.getByText("AI content is not available yet", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve content" })).toHaveCount(0);
+  const drawerType = await page.evaluate(() => {
+    const read = (selector) => { const style = getComputedStyle(document.querySelector(selector)); return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) }; };
+    return { date: read(".content-date"), state: read(".integration-state small"), label: read(".content-brief > div span"), output: read(".studio-output-empty p"), target: read(".publishing-target small") };
+  });
+  expect(Object.values(drawerType).every((style) => style.size >= 12)).toBeTruthy();
+  expect([drawerType.state, drawerType.output, drawerType.target].every((style) => style.weight >= 500)).toBeTruthy();
   await page.getByRole("button", { name: "Done", exact: true }).click();
 
   await page.getByRole("button", { name: /Planner/ }).click();
@@ -319,13 +325,13 @@ test("contextual activity flow and categorized settings remain integration-ready
       sidebarProfile: size(".sidebar-profile strong"),
     };
   });
-  expect(readability.settingsNav).toBeGreaterThanOrEqual(12);
-  expect(readability.settingsHeading).toBeGreaterThanOrEqual(20);
-  expect(readability.settingsCopy).toBeGreaterThanOrEqual(12);
-  expect(readability.integrationTitle).toBeGreaterThanOrEqual(13);
-  expect(readability.integrationCopy).toBeGreaterThanOrEqual(11);
+  expect(readability.settingsNav).toBeGreaterThanOrEqual(13);
+  expect(readability.settingsHeading).toBeGreaterThanOrEqual(21);
+  expect(readability.settingsCopy).toBeGreaterThanOrEqual(13);
+  expect(readability.integrationTitle).toBeGreaterThanOrEqual(14);
+  expect(readability.integrationCopy).toBeGreaterThanOrEqual(12);
   expect(readability.integrationCopyLineHeight).toBeGreaterThanOrEqual(readability.integrationCopy * 1.4);
-  expect(readability.sidebarProfile).toBeGreaterThanOrEqual(12);
+  expect(readability.sidebarProfile).toBeGreaterThanOrEqual(13);
   await page.screenshot({ path: "test-results/wave-settings-integrations.png", fullPage: true });
 });
 
@@ -386,7 +392,9 @@ test("typography remains readable and contained at 100% zoom", async ({ page }) 
   const typeStyles = await page.evaluate(() => {
     const read = (selector) => {
       const style = getComputedStyle(document.querySelector(selector));
-      return { size: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight), weight: Number(style.fontWeight) };
+      const channels = style.color.match(/[\d.]+/g).slice(0, 3).map(Number);
+      const luminance = channels.map((value) => value / 255).map((value) => value <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+      return { size: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight), weight: Number(style.fontWeight), whiteContrast: 1.05 / (luminance + .05) };
     };
     return {
       page: read(".page-heading h1"),
@@ -398,10 +406,13 @@ test("typography remains readable and contained at 100% zoom", async ({ page }) 
   });
   expect(typeStyles.page.size).toBeGreaterThanOrEqual(24);
   expect(typeStyles.navigation.size).toBeGreaterThanOrEqual(13);
-  expect(typeStyles.activityTitle.size).toBeGreaterThanOrEqual(13);
+  expect(typeStyles.activityTitle.size).toBeGreaterThanOrEqual(14);
   expect(typeStyles.activityTitle.weight).toBeGreaterThanOrEqual(500);
-  expect(typeStyles.activityMeta.size).toBeGreaterThanOrEqual(11);
-  expect(typeStyles.label.size).toBeGreaterThanOrEqual(11);
+  expect(typeStyles.activityMeta.size).toBeGreaterThanOrEqual(12);
+  expect(typeStyles.activityMeta.weight).toBeGreaterThanOrEqual(500);
+  expect(typeStyles.activityMeta.whiteContrast).toBeGreaterThanOrEqual(4.5);
+  expect(typeStyles.label.size).toBeGreaterThanOrEqual(12);
+  expect(typeStyles.label.whiteContrast).toBeGreaterThanOrEqual(4.5);
   expect(typeStyles.activityMeta.lineHeight).toBeGreaterThanOrEqual(typeStyles.activityMeta.size * 1.35);
 
   for (const module of ["planner", "studio", "settings", "overview"]) {
