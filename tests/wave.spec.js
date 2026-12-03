@@ -36,6 +36,13 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await expect(page.getByText("Needs your attention", { exact: true })).toBeVisible();
   await expect(page.locator(".glance-summary > button")).toHaveCount(3);
   await expect(page.locator(".data-ring, .snapshot-metric, .momentum-chart, .outcome-grid, .vertical-balance")).toHaveCount(0);
+  const overviewShell = await page.evaluate(() => ({
+    shellHeight: Math.round(document.querySelector(".saas-shell").getBoundingClientRect().height),
+    railHeight: Math.round(document.querySelector(".sidebar-rail").getBoundingClientRect().height),
+    sidebarHeight: Math.round(document.querySelector(".sidebar").getBoundingClientRect().height),
+  }));
+  expect(overviewShell.railHeight).toBe(overviewShell.shellHeight);
+  expect(overviewShell.railHeight).toBeGreaterThan(overviewShell.sidebarHeight);
   await page.getByRole("button", { name: "Content Publishing", exact: true }).click();
   await expect(page.getByRole("button", { name: "Content Publishing", exact: true })).toHaveClass(/active/);
   await page.getByRole("button", { name: "30 days", exact: true }).click();
