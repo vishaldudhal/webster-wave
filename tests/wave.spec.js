@@ -42,9 +42,11 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
     shellHeight: Math.round(document.querySelector(".saas-shell").getBoundingClientRect().height),
     railHeight: Math.round(document.querySelector(".sidebar-rail").getBoundingClientRect().height),
     sidebarHeight: Math.round(document.querySelector(".sidebar").getBoundingClientRect().height),
+    footerBottomGap: Math.round(document.querySelector(".saas-shell").getBoundingClientRect().bottom - document.querySelector(".sidebar-foot").getBoundingClientRect().bottom),
   }));
   expect(overviewShell.railHeight).toBe(overviewShell.shellHeight);
-  expect(overviewShell.railHeight).toBeGreaterThan(overviewShell.sidebarHeight);
+  expect(overviewShell.sidebarHeight).toBe(overviewShell.shellHeight);
+  expect(overviewShell.footerBottomGap).toBe(0);
   await page.getByRole("button", { name: "Content Publishing", exact: true }).click();
   await expect(page.getByRole("button", { name: "Content Publishing", exact: true })).toHaveClass(/active/);
   await page.getByRole("button", { name: "30 days", exact: true }).click();
@@ -65,6 +67,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.waitForTimeout(250);
   await page.screenshot({ path: "test-results/wave-sidebar-collapsed.png", fullPage: true });
   await page.locator("#sidebarToggle").click();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: "test-results/wave-overview.png", fullPage: true });
 
   await page.getByRole("button", { name: /New activity/ }).click();
@@ -145,6 +148,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   expect(studioType.title).toBeGreaterThanOrEqual(14);
   expect(studioType.secondary).toBeGreaterThanOrEqual(12);
   expect(studioType.status).toBeGreaterThanOrEqual(11);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: "test-results/wave-content-studio.png", fullPage: true });
   const studioBottomGap = await page.evaluate(() => {
     const content = document.querySelector(".content-studio");
