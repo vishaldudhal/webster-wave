@@ -69,9 +69,36 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await expect(page.locator("#activityCategory")).toContainText("Brand Awareness");
   await expect(page.getByText("Content Details", { exact: true })).toBeVisible();
   await expect(page.locator("#activityPriority, .production-checklist, .more-options")).toHaveCount(0);
+  const formUi = await page.evaluate(() => {
+    const modal = document.querySelector(".form-modal");
+    const header = modal.querySelector(".modal-head");
+    const scroll = modal.querySelector(".form-scroll-region");
+    const footer = modal.querySelector(".form-actions");
+    const buttonHeights = [...footer.querySelectorAll(".button:not(.hidden)")].map((button) => button.getBoundingClientRect().height);
+    const selectStyle = getComputedStyle(document.querySelector("#contentFormat"));
+    return {
+      modalOverflow: getComputedStyle(modal).overflow,
+      scrollOverflow: getComputedStyle(scroll).overflowY,
+      headerTop: Math.round(header.getBoundingClientRect().top),
+      modalTop: Math.round(modal.getBoundingClientRect().top),
+      footerBottom: Math.round(footer.getBoundingClientRect().bottom),
+      modalBottom: Math.round(modal.getBoundingClientRect().bottom),
+      buttonHeights,
+      selectBackgroundPosition: selectStyle.backgroundPosition,
+    };
+  });
+  expect(formUi.modalOverflow).toBe("hidden");
+  expect(formUi.scrollOverflow).toBe("auto");
+  expect(Math.abs(formUi.headerTop - formUi.modalTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(formUi.footerBottom - formUi.modalBottom)).toBeLessThanOrEqual(1);
+  expect(formUi.buttonHeights.every((height) => height === 42)).toBeTruthy();
+  expect(formUi.selectBackgroundPosition).toContain("12px");
+  expect(formUi.selectBackgroundPosition).toContain("50%");
   await page.locator("#activityTopic").fill("Multi-channel launch proof");
   await page.locator("#contentFormat").selectOption("Video");
+  await page.locator(".form-scroll-region").evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect.poll(() => page.locator(".form-scroll-region").evaluate((element) => element.scrollTop)).toBe(0);
   await expect(page.getByText("Publishing Settings", { exact: true })).toBeVisible();
   await page.waitForTimeout(250);
   await page.screenshot({ path: "test-results/wave-content-publishing.png", fullPage: true });
@@ -83,6 +110,14 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.locator('[data-publish-account="YouTube"]').check();
   await page.locator("[data-website-destination]").selectOption("General Blog");
   await page.setViewportSize({ width: 390, height: 844 });
+  const mobileModal = await page.evaluate(() => {
+    const modal = document.querySelector(".form-modal").getBoundingClientRect();
+    const footer = document.querySelector(".form-modal .form-actions").getBoundingClientRect();
+    return { modalTop: modal.top, modalBottom: modal.bottom, footerBottom: footer.bottom, viewport: innerHeight };
+  });
+  expect(mobileModal.modalTop).toBeGreaterThanOrEqual(0);
+  expect(mobileModal.footerBottom).toBeLessThanOrEqual(mobileModal.viewport);
+  expect(Math.abs(mobileModal.footerBottom - mobileModal.modalBottom)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: "test-results/wave-content-publishing-mobile.png", fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -92,6 +127,15 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
 
   await expect(page.getByRole("heading", { name: "Content Studio", exact: true })).toBeVisible();
   await expect(page.locator(".studio-row").filter({ hasText: "Multi-channel launch proof" })).toBeVisible();
+  const studioType = await page.evaluate(() => {
+    const size = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+    return { filter: size(".studio-tabs button"), header: size(".studio-list > header"), title: size(".studio-content-name strong"), secondary: size(".studio-row small"), status: size(".studio-status") };
+  });
+  expect(studioType.filter).toBeGreaterThanOrEqual(12);
+  expect(studioType.header).toBeGreaterThanOrEqual(11);
+  expect(studioType.title).toBeGreaterThanOrEqual(13);
+  expect(studioType.secondary).toBeGreaterThanOrEqual(11);
+  expect(studioType.status).toBeGreaterThanOrEqual(10);
   await page.screenshot({ path: "test-results/wave-content-studio.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();

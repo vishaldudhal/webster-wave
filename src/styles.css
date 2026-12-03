@@ -619,3 +619,151 @@ body { background: #f5f6f2; }
   .content-reference-files { grid-template-columns: 1fr; }.content-reference-files #contentAttachmentEditor, .content-reference-files .form-error { grid-column: auto; }.content-reference-files .file-input { justify-content: center; }
   .publishing-target { grid-template-columns: 30px minmax(0,1fr); }.publishing-target > b { grid-column: 2; }
 }
+
+/* Premium UI consistency refinement */
+.button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  line-height: 1;
+}
+.button.compact { min-height: 36px; padding: 0 12px; }
+.icon-button { width: 42px; padding: 0; }
+.close-button { width: 38px; height: 38px; align-items: center; justify-content: center; }
+
+select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2358665d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 14px !important;
+  padding-right: 38px !important;
+}
+.filters select, .owner-filter select { background-position: right 4px center !important; padding-right: 24px !important; }
+.week-card select { background-position: right 7px center !important; background-size: 11px !important; padding-right: 24px !important; }
+.field input:not([type="checkbox"]):not([type="radio"]),
+.field select {
+  min-height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.field textarea { min-height: 86px; padding: 11px 12px; }
+
+.form-modal {
+  display: flex;
+  width: min(100%, 800px);
+  max-height: min(90vh, 820px);
+  overflow: hidden;
+  flex-direction: column;
+  padding: 0;
+}
+.form-modal > .modal-head {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  border-bottom: 1px solid #e4eae4;
+  background: #fff;
+  padding: 20px 26px 18px;
+}
+.form-modal > .modal-head h2 { margin-bottom: 0; }
+.form-modal > form {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+}
+.form-scroll-region {
+  display: grid;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  flex: 1;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-content: start;
+  gap: 16px;
+  padding: 20px 26px 24px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.content-two-step-form { margin-top: 0; }
+.content-two-step-form .form-scroll-region { grid-template-columns: 1fr; gap: 0; padding-top: 0; }
+.content-two-step-form .content-step-indicator {
+  grid-column: auto;
+  margin: 0 -26px 22px;
+  padding: 14px 26px;
+}
+.content-two-step-form .content-form-step { grid-column: auto; }
+.form-modal .form-actions {
+  position: relative;
+  z-index: 2;
+  min-height: 70px;
+  flex: none;
+  justify-content: flex-end;
+  border-top: 1px solid #e4eae4;
+  background: #fff;
+  margin: 0;
+  padding: 13px 26px;
+}
+.form-modal .content-step-actions { justify-content: space-between; }
+.form-modal .content-step-actions .button { min-width: 118px; min-height: 42px; padding: 0 17px; }
+
+.content-step-heading { margin: 0 0 20px; }
+.content-step-heading h3 { margin-top: 5px; }
+.content-step-grid { gap: 17px 15px; }
+.content-step-grid > .field { min-width: 0; }
+.content-step-grid > .span-2:first-child { grid-column: 1/-1; }
+.content-reference-files { min-height: 74px; padding: 14px; }
+.publishing-step-section { padding: 16px; }
+.publishing-step-section > .section-title, .recurrence-step-section > .section-title { margin-bottom: 12px; }
+.publishing-editor { gap: 10px; margin-top: 0; }
+.publish-channel-card { border-radius: 11px; }
+.publish-channel-card .publish-channel { min-height: 44px; padding: 10px 12px; }
+.channel-picker .publish-channel input { width: 17px; height: 17px; flex: none; margin: 0; }
+.channel-accounts, .website-destination { gap: 9px; padding: 11px 12px 12px; }
+.channel-accounts label { min-height: 30px; gap: 9px; }
+.channel-accounts input { width: 16px; height: 16px; flex: none; margin: 0; }
+.channel-accounts i { width: 26px; height: 26px; }
+.website-destination select { min-height: 42px; margin-top: 3px; padding-top: 0; padding-bottom: 0; }
+.recurrence-step-section { margin-top: 18px; padding-top: 17px; }
+.recurrence-step-section .recurrence-grid { gap: 14px; }
+
+.studio-intro { margin-bottom: 18px; padding: 22px 24px; }
+.studio-controls { gap: 16px; margin-bottom: 14px; }
+.studio-tabs { min-height: 46px; align-items: center; padding: 4px; }
+.studio-tabs button { min-height: 36px; padding: 0 12px; }
+.studio-tabs button b { min-width: 20px; height: 20px; padding: 0 5px; }
+.studio-search { min-height: 46px; padding: 0 13px; }
+.studio-search input { min-height: 44px; padding: 0; }
+.studio-list > header, .studio-row { grid-template-columns: minmax(300px,1.6fr) 150px 155px 155px 24px; gap: 16px; }
+.studio-list > header { min-height: 42px; padding: 0 18px; }
+.studio-row { min-height: 70px; padding: 12px 18px; }
+.studio-content-name { gap: 13px; }
+.studio-content-name > i { width: 40px; height: 40px; }
+.studio-content-name > span, .studio-row > span:not(.studio-content-name) { gap: 4px; }
+.studio-status { min-height: 25px; align-items: center; padding: 0 9px; }
+.studio-channels i, .studio-channels b { width: 27px; height: 27px; }
+
+@media (max-width: 900px) {
+  .form-modal { max-height: calc(100dvh - 28px); }
+  .studio-list > header, .studio-row { grid-template-columns: minmax(230px,1fr) 135px 135px 24px; }
+}
+@media (max-width: 600px) {
+  .overlay { padding: 10px; }
+  .form-modal { max-width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 14px; }
+  .form-modal > .modal-head { padding: 17px 18px 15px; }
+  .form-scroll-region { grid-template-columns: 1fr; gap: 15px; padding: 17px 18px 20px; scrollbar-gutter: auto; }
+  .content-two-step-form .form-scroll-region { padding-top: 0; }
+  .content-two-step-form .content-step-indicator { margin-right: -18px; margin-bottom: 18px; margin-left: -18px; padding-right: 18px; padding-left: 18px; }
+  .form-modal .form-actions { min-height: 66px; padding: 11px 18px; }
+  .form-modal .content-step-actions .button { min-width: 108px; }
+  .content-step-grid { gap: 15px; }
+  .content-step-grid .span-2, .content-step-grid > .span-2:first-child { grid-column: auto; }
+  .studio-intro { padding: 18px; }
+  .studio-list > header { display: none; }
+  .studio-row { min-height: 72px; grid-template-columns: minmax(0,1fr) auto; padding: 13px 14px; }
+}

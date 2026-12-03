@@ -691,7 +691,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
     <details class="additional-details more-options span-2" ${editing && (schedule || activity.items.length) ? "open" : ""}><summary><span><strong>More Options</strong><small>Recurrence and checklist</small></span><i>⌄</i></summary><div class="additional-details-grid"><section class="form-section span-2"><div class="section-title"><h3>Recurrence</h3><span>Fresh checklist for every occurrence</span></div>${recurrenceFields}</section><section class="form-section span-2 production-checklist"><div class="section-title checklist-heading"><div><h3>Activity checklist</h3><small>Automatically loaded from the selected activity type; edit any step.</small></div><span id="stepCount"></span></div><div id="checklistEditor"></div><button class="new-check" id="addChecklistItem" type="button">＋ Add checklist step</button></section></div></details>`;
 
   openModal(`<article class="modal form-modal wide-form contextual-form" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">${editing ? "Edit plan" : "New plan"}</div><h2>${editing ? `Update ${isContent ? "content" : "activity"}` : isContent ? "Plan Content" : "Plan an Activity"}</h2></div><button class="close-button" data-close>×</button></header>
-    <form class="form activity-form simplified-form ${isContent ? "content-two-step-form" : ""}" id="activityForm">${isContent ? contentForm : activityForm}
+    <form class="form activity-form simplified-form ${isContent ? "content-two-step-form" : ""}" id="activityForm"><div class="form-scroll-region">${isContent ? contentForm : activityForm}</div>
       <div class="form-actions span-2 ${isContent ? "content-step-actions" : ""}">${isContent ? `<button class="button" id="cancelContent" type="button" data-close>Cancel</button><button class="button primary" id="continueContent" type="button">Continue <span aria-hidden="true">→</span></button><button class="button hidden" id="backContent" type="button"><span aria-hidden="true">←</span> Back</button><button class="button primary hidden" id="saveContent" type="submit">${editing ? "Save changes" : "Plan content"}</button>` : `<button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">${editing ? "Save changes" : "Plan activity"}</button>`}</div>
     </form></article>`);
 
@@ -787,6 +787,7 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
       overlay.querySelector("#cancelContent").classList.toggle("hidden", step !== 1);
       overlay.querySelector("#backContent").classList.toggle("hidden", step !== 2);
       overlay.querySelector("#saveContent").classList.toggle("hidden", step !== 2);
+      overlay.querySelector(".form-scroll-region").scrollTop = 0;
     };
     overlay.querySelector("#continueContent").addEventListener("click", () => {
       const invalid = [...overlay.querySelectorAll('[data-content-step="1"] [required]')].find((field) => !field.reportValidity());

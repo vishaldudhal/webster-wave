@@ -291,3 +291,61 @@ strong {
 .channel-picker .publish-channel span { font-size: var(--type-label); line-height: 1.45; }
 .template-settings-section > .section-title h3 { font-size: var(--type-subheading); }
 .template-settings-section > .section-title span { font-size: var(--type-caption); }
+
+/* Content Studio and planning-form readability */
+.form-modal .eyebrow { color: #617168; font-size: 11px; }
+.form-modal .field { color: #46554c; font-size: 12px; line-height: 1.45; }
+.form-modal .field-help { color: #748178; font-size: 11px; font-weight: 500; }
+.form-modal .field input,
+.form-modal .field select,
+.form-modal .field textarea { color: #24352c; font-size: 13px; line-height: 1.5; }
+.form-modal .field input::placeholder,
+.form-modal .field textarea::placeholder { color: #829087; opacity: 1; }
+.content-step-indicator span { color: #66756c; font-size: 12px; line-height: 1.4; }
+.content-step-indicator span i { font-size: 11px; }
+.content-step-heading > span { color: #5b7565; font-size: 11px; line-height: 1.4; }
+.content-step-heading h3 { font-size: 18px; font-weight: 600; line-height: 1.35; }
+.content-step-heading p { color: #5d6c63; font-size: 12px; line-height: 1.55; }
+.publishing-step-section > .section-title h3,
+.recurrence-step-section > .section-title h3 { font-size: 14px; line-height: 1.4; }
+.publishing-step-section > .section-title span,
+.recurrence-step-section > .section-title span { color: #65736b; font-size: 11px; }
+.channel-picker .publish-channel span { color: #314238; font-size: 13px; font-weight: 600; }
+.channel-accounts > span,
+.website-destination { color: #5b6b61; font-size: 11px; line-height: 1.4; }
+.channel-accounts strong { font-size: 12px; line-height: 1.4; }
+.channel-accounts i { font-size: 10px; }
+.website-destination select { font-size: 12px; }
+.content-reference-files strong { font-size: 13px; line-height: 1.4; }
+.content-reference-files small,
+.content-reference-files .empty-copy { color: #65736a; font-size: 11px; line-height: 1.5; }
+
+.studio-intro .eyebrow { color: #326348; font-size: 11px; line-height: 1.4; }
+.studio-intro h2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.studio-intro p { color: #536259; font-size: 12px; line-height: 1.6; }
+.studio-tabs button { color: #59685f; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.studio-tabs button b { font-size: 10px; line-height: 1; }
+.studio-search input { font-size: 12px; line-height: 1.4; }
+.studio-list > header { color: #647269; font-size: 11px; font-weight: 600; line-height: 1.35; letter-spacing: .025em; text-transform: none; }
+.studio-row strong { font-size: 12px; font-weight: 600; line-height: 1.4; }
+.studio-content-name strong { font-size: 13px; }
+.studio-row small { color: #5f6e65; font-size: 11px; line-height: 1.4; }
+.studio-content-name > i { font-size: 12px; }
+.studio-channels i,
+.studio-channels b { font-size: 10px; }
+.studio-status { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .015em; text-transform: none; }
+.studio-row-arrow { font-size: 20px; }
+.content-date { color: #58675e; font-size: 11px; }
+.content-brief h3,
+.studio-drawer-section h3 { font-size: 14px; line-height: 1.4; }
+.studio-drawer-section > header small { color: #627168; font-size: 11px; line-height: 1.4; }
+.studio-output-empty strong { font-size: 13px; line-height: 1.4; }
+.studio-output-empty p { color: #59685f; font-size: 11px; line-height: 1.55; }
+.publishing-target strong { font-size: 12px; }
+.publishing-target small { color: #5e6d64; font-size: 11px; }
+
+@media (max-width: 600px) {
+  .content-step-indicator span { font-size: 11px; }
+  .studio-content-name strong { font-size: 12px; }
+  .studio-row small { font-size: 10px; }
+}
