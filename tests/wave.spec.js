@@ -274,7 +274,7 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
   });
   await page.goto("/");
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(migrated.schemaVersion).toBe(9);
+  expect(migrated.schemaVersion).toBe(10);
   expect(migrated.activities.find((activity) => activity.id === "legacy").publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], accountStatuses: [], destination: "" }]);
 });
 
@@ -282,8 +282,8 @@ test("existing planned content receives reviewable demo AI output", async ({ pag
   await page.addInitScript(() => {
     localStorage.setItem("webster.wave.session.v1", "active");
     localStorage.setItem("growth30.planner.v1", JSON.stringify({
-      schemaVersion: 8,
-      activities: [{ id: "team-culture", kind: "content", title: "Team and Culture", topic: "Team and Culture", date: "2026-12-07", vertical: "Marketing", owner: "Vishal", contentFormat: "Reel", contentStatus: "Draft", generationStatus: "not_connected", items: [], publicationTargets: [{ channel: "Instagram", status: "Draft", accounts: [], accountStatuses: [] }, { channel: "LinkedIn", status: "Draft", accounts: [], accountStatuses: [] }] }],
+      schemaVersion: 9,
+      activities: [{ id: "team-culture", demoContent: true, kind: "content", title: "Team and Culture", topic: "Team and Culture", date: "2026-12-07", vertical: "Marketing", owner: "Vishal", contentFormat: "Reel", contentStatus: "Ready for Review", generationStatus: "ready", items: [], publicationTargets: [{ channel: "Instagram", status: "Ready for Review", accounts: [], accountStatuses: [] }, { channel: "LinkedIn", status: "Ready for Review", accounts: [], accountStatuses: [] }], contentOutput: { title: "Team and Culture", body: "Hook\nWhat if team and culture was not just an idea, but something your audience could see and feel?", creativeBrief: "Use a candid team moment.", platformCopy: [{ channel: "Instagram", text: "Meet the team." }, { channel: "LinkedIn", text: "Culture shapes the work." }], generatedAt: "2026-12-05T09:00:00.000Z", revision: 1 } }],
       recurrences: [], team: ["Vishal"], verticals: ["Marketing"],
     }));
   });
@@ -291,16 +291,19 @@ test("existing planned content receives reviewable demo AI output", async ({ pag
   await page.getByRole("button", { name: "Content Studio" }).click();
   await page.locator(".studio-row").filter({ hasText: "Team and Culture" }).click();
   await expect(page.getByText("Demo AI output", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Indian creative team collaborating in a modern studio" })).toBeVisible();
+  await expect(page.getByText("Reel cover", { exact: true })).toBeVisible();
   await expect(page.getByText("AI content is not available yet", { exact: true })).toHaveCount(0);
   await expect(page.getByText("What if team and culture was not just an idea", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Review content" })).toBeVisible();
   await page.screenshot({ path: "test-results/wave-team-culture-demo-output.png", fullPage: true });
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
   const content = migrated.activities.find((activity) => activity.id === "team-culture");
-  expect(migrated.schemaVersion).toBe(9);
+  expect(migrated.schemaVersion).toBe(10);
   expect(content.contentStatus).toBe("Ready for Review");
   expect(content.generationStatus).toBe("ready");
   expect(content.contentOutput.platformCopy).toHaveLength(2);
+  expect(content.contentOutput.assets).toHaveLength(1);
 });
 
 test("planner view, period and filters persist across reloads", async ({ page }) => {

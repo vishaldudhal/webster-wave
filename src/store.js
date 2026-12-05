@@ -37,8 +37,45 @@ const normalizeContentOutput = (output) => {
     platformCopy,
     generatedAt: cleanText(output.generatedAt),
     revision: Math.max(1, Number(output.revision || 1)),
+    assets: Array.isArray(output.assets) ? output.assets.map((asset) => ({
+      id: cleanText(asset?.id) || uid(),
+      type: cleanText(asset?.type) || "image",
+      url: cleanText(asset?.url),
+      alt: cleanText(asset?.alt) || "Generated content visual",
+      role: cleanText(asset?.role) || "Generated visual",
+      channel: cleanText(asset?.channel),
+      aspectRatio: cleanText(asset?.aspectRatio),
+    })).filter((asset) => asset.url) : [],
   };
-  return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length ? normalized : null;
+  return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length || normalized.assets.length ? normalized : null;
+};
+
+const demoAssetsFor = (activity = {}) => {
+  const topic = cleanText(activity.topic || activity.title).toLowerCase();
+  const teamVisual = topic.includes("team") || topic.includes("culture") || ["Reel", "Short", "Video"].includes(cleanText(activity.contentFormat));
+  return teamVisual ? [{
+    id: `demo-team-visual-${activity.id || "content"}`,
+    type: "image",
+    url: "/demo-ai/team-culture-reel-cover.jpg",
+    alt: "Indian creative team collaborating in a modern studio",
+    role: ["Reel", "Short", "Video"].includes(cleanText(activity.contentFormat)) ? "Reel cover" : "Primary visual",
+    channel: "Instagram",
+    aspectRatio: "4:5",
+  }] : [{
+    id: `demo-growth-visual-${activity.id || "content"}`,
+    type: "image",
+    url: "/demo-ai/consistency-carousel-cover.jpg",
+    alt: "Editorial planning workspace representing consistent growth",
+    role: cleanText(activity.contentFormat) === "Carousel" ? "Carousel cover" : "Primary visual",
+    channel: "LinkedIn · Instagram",
+    aspectRatio: "1:1",
+  }];
+};
+
+const addDemoAssets = (activity) => {
+  if (!activity.contentOutput) return activity;
+  if (!activity.contentOutput.assets?.length) activity.contentOutput.assets = demoAssetsFor(activity);
+  return activity;
 };
 
 const createDemoOutput = (activity = {}) => {
@@ -65,6 +102,7 @@ const createDemoOutput = (activity = {}) => {
     platformCopy,
     generatedAt: new Date().toISOString(),
     revision: 1,
+    assets: demoAssetsFor(activity),
   };
 };
 
@@ -119,6 +157,7 @@ const createDemoAiContent = (owner = DEFAULT_OWNER) => normalizeActivity({
     ],
     generatedAt: new Date().toISOString(),
     revision: 1,
+    assets: [{ id: "demo-consistency-cover", type: "image", url: "/demo-ai/consistency-carousel-cover.jpg", alt: "Editorial planning workspace representing consistent growth", role: "Carousel cover", channel: "LinkedIn · Instagram", aspectRatio: "1:1" }],
   },
   history: [{ type: "demo-ai-output", note: "Demo content added for interface review.", at: new Date().toISOString() }],
 });
@@ -246,7 +285,7 @@ function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Busi
     make(-3, "Send the quarterly care-plan review", "Past Client Development", { completed: 6, platform: "Email", activityType: "Review", category: "Retention", outcome: "Renewal confirmed for another quarter." }),
   ];
   const recurrence = normalizeSchedule({ id: recurrenceId, frequency: "weekly", startDate: recurringDate, template: { title: "Friday pipeline and follow-up review", vertical: "Existing Network", owner: team[0], priority: "Medium", platform: "Meeting", activityType: "Review", category: "Relationship", additionalDetails: "Review every open conversation and set the next action.", fixed: true, checklist: VERTICAL_TEMPLATES["Existing Network"] } });
-  return { schemaVersion: 9, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
+  return { schemaVersion: 10, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
 }
 
 function readState() {
@@ -257,14 +296,16 @@ function readState() {
       const activities = stored.activities.map((source) => {
         const activity = normalizeActivity(source);
         const hasContentPlan = source?.kind === "content" || Boolean(source?.contentFormat) || Boolean(source?.publicationTargets?.length);
-        return storedVersion < 9 && hasContentPlan && activity.kind === "content" && !activity.contentOutput ? addDemoOutput(activity) : activity;
+        if (storedVersion < 9 && hasContentPlan && activity.kind === "content" && !activity.contentOutput) addDemoOutput(activity);
+        if (storedVersion < 10 && activity.demoContent && activity.contentOutput) addDemoAssets(activity);
+        return activity;
       });
       if (Number(stored.schemaVersion || 1) < 8 && !activities.some((activity) => activity.id === "wave-demo-ai-content-v1")) {
         activities.unshift(createDemoAiContent(stored.profile?.name || DEFAULT_OWNER));
       }
       const migrated = {
         ...stored,
-        schemaVersion: 9,
+        schemaVersion: 10,
         activities,
         recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule) : [],
         team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
@@ -277,7 +318,7 @@ function readState() {
         contentObjectives: Array.from(new Set([...(Array.isArray(stored.contentObjectives) ? stored.contentObjectives : CONTENT_OBJECTIVES)])),
         memberDetails: stored.memberDetails && typeof stored.memberDetails === "object" ? stored.memberDetails : {},
       };
-      if (storedVersion < 9) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      if (storedVersion < 10) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
       return migrated;
     }
   } catch { /* Fall through to starter data. */ }
@@ -289,11 +330,11 @@ export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)
 
 function normalizedState(source) {
   if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 9) throw new Error("This backup was created by a newer version of WAVE.");
+  if (Number(source.schemaVersion || 1) > 10) throw new Error("This backup was created by a newer version of WAVE.");
   if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
   const activities = source.activities.map(normalizeActivity);
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     activities,
     recurrences: (source.recurrences || []).map(normalizeSchedule),
     team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),
