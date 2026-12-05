@@ -30,7 +30,7 @@ A premium, connected business development and marketing command centre for plann
 - Follow-up tracking, actionable notifications, and an independent configurable daily briefing
 - Categorized Settings for profile, team, templates, preferences, notifications, integrations, and data management
 - Frontend-ready integration surfaces that never imply a connection before real authorization exists
-- Backward-compatible version 8 migration of existing activity data
+- Backward-compatible version 9 migration of existing activity data
 - Local browser storage with no account or backend
 - Complete JSON backup and validated restore, including schedules and local attachments
 - Persistent navigation, planner view, dates, filters, and activity search across browser reloads
@@ -63,4 +63,4 @@ The deployable output is generated in `dist/`.
 
 ## Data model
 
-WAVE stores activities, AI content output, publishing targets, workspace settings, and recurring schedules in `localStorage` under the original `growth30.planner.v1` key. The version 8 schema is applied automatically without replacing old activities and adds one clearly marked demo AI draft for interface review. Attachments are stored as browser-local data and limited to 1.5 MB per file. Use **Backup & restore** to download a complete portable JSON copy before clearing browser storage or moving to another device.
+WAVE stores activities, AI content output, publishing targets, workspace settings, and recurring schedules in `localStorage` under the original `growth30.planner.v1` key. The version 9 schema is applied automatically without replacing old activities and adds clearly marked demo AI output to planned content for interface review. Attachments are stored as browser-local data and limited to 1.5 MB per file. Use **Backup & restore** to download a complete portable JSON copy before clearing browser storage or moving to another device.

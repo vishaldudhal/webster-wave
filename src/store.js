@@ -41,6 +41,50 @@ const normalizeContentOutput = (output) => {
   return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length ? normalized : null;
 };
 
+const createDemoOutput = (activity = {}) => {
+  const topic = cleanText(activity.topic || activity.title) || "Your planned content";
+  const format = cleanText(activity.contentFormat || activity.activityType) || "Content";
+  const channels = Array.from(new Map((activity.publicationTargets || []).map((target) => [normalizeMarketingChannel(target.channel), target])).values()).filter((target) => normalizeMarketingChannel(target.channel));
+  const body = ["Reel", "Short", "Video"].includes(format)
+    ? `Hook\nWhat if ${topic.toLowerCase()} was not just an idea, but something your audience could see and feel?\n\nOpening\nStart with a real moment that makes the topic immediately relatable.\n\nCore message\nShow why this matters, what often gets missed, and one practical takeaway the audience can use today.\n\nClosing\nBring the story back to the people behind it and end with a simple invitation to join the conversation.`
+    : `Opening\n${topic} deserves more than a quick update. It is a chance to share what matters, make the idea useful, and give the audience a reason to engage.\n\nKey message\nLead with one clear insight, support it with a practical example, and keep the language direct and human.\n\nClosing\nEnd with a thoughtful question or a simple next step that feels natural for the audience.`;
+  const platformCopy = channels.map((target) => {
+    const channel = normalizeMarketingChannel(target.channel);
+    const account = cleanText(target.accounts?.[0]) || (channel === "Website" ? cleanText(target.destination) : "Webster Solutions");
+    const text = channel === "Instagram"
+      ? `${topic}.\n\nA closer look at the idea, the people behind it, and why it matters. Save this for later and tell us what stood out to you.\n\n#WebsterSolutions #TeamWebster #Growth`
+      : channel === "LinkedIn"
+        ? `${topic}.\n\nThe strongest work is rarely about one isolated action. It comes from clear thinking, consistent execution, and people who care about the outcome.\n\nHere is what we are learning and why it matters.\n\n#BusinessGrowth #Execution #WebsterSolutions`
+        : `${topic}\n\nA clear, useful take on the idea with one practical insight the audience can apply.`;
+    return { channel, account, text };
+  });
+  return {
+    title: topic,
+    body,
+    creativeBrief: `Create a polished ${format.toLowerCase()} in WAVE's forest green, warm ivory and sage palette. Keep the visual direction spacious, human and credible. Use strong opening typography, real working moments where relevant, and a restrained closing frame with the Webster identity.`,
+    platformCopy,
+    generatedAt: new Date().toISOString(),
+    revision: 1,
+  };
+};
+
+const addDemoOutput = (activity) => {
+  if (activity.contentOutput) return activity;
+  activity.demoContent = true;
+  activity.contentOutput = normalizeContentOutput(createDemoOutput(activity));
+  activity.generationStatus = "ready";
+  if (["Draft", "In Production"].includes(activity.contentStatus)) {
+    activity.contentStatus = "Ready for Review";
+    activity.publicationTargets.forEach((target) => {
+      if (target.status !== "Published") target.status = "Ready for Review";
+      target.accountStatuses?.forEach((account) => { if (account.status !== "Published") account.status = "Ready for Review"; });
+    });
+  }
+  activity.history.push({ type: "demo-ai-output", note: "Demo AI output added for interface review.", at: new Date().toISOString() });
+  activity.updatedAt = new Date().toISOString();
+  return activity;
+};
+
 const createDemoAiContent = (owner = DEFAULT_OWNER) => normalizeActivity({
   id: "wave-demo-ai-content-v1",
   demoContent: true,
@@ -202,20 +246,25 @@ function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Busi
     make(-3, "Send the quarterly care-plan review", "Past Client Development", { completed: 6, platform: "Email", activityType: "Review", category: "Retention", outcome: "Renewal confirmed for another quarter." }),
   ];
   const recurrence = normalizeSchedule({ id: recurrenceId, frequency: "weekly", startDate: recurringDate, template: { title: "Friday pipeline and follow-up review", vertical: "Existing Network", owner: team[0], priority: "Medium", platform: "Meeting", activityType: "Review", category: "Relationship", additionalDetails: "Review every open conversation and set the next action.", fixed: true, checklist: VERTICAL_TEMPLATES["Existing Network"] } });
-  return { schemaVersion: 8, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
+  return { schemaVersion: 9, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
 }
 
 function readState() {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (stored && Array.isArray(stored.activities)) {
-      const activities = stored.activities.map(normalizeActivity);
+      const storedVersion = Number(stored.schemaVersion || 1);
+      const activities = stored.activities.map((source) => {
+        const activity = normalizeActivity(source);
+        const hasContentPlan = source?.kind === "content" || Boolean(source?.contentFormat) || Boolean(source?.publicationTargets?.length);
+        return storedVersion < 9 && hasContentPlan && activity.kind === "content" && !activity.contentOutput ? addDemoOutput(activity) : activity;
+      });
       if (Number(stored.schemaVersion || 1) < 8 && !activities.some((activity) => activity.id === "wave-demo-ai-content-v1")) {
         activities.unshift(createDemoAiContent(stored.profile?.name || DEFAULT_OWNER));
       }
       const migrated = {
         ...stored,
-        schemaVersion: 8,
+        schemaVersion: 9,
         activities,
         recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule) : [],
         team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
@@ -228,7 +277,7 @@ function readState() {
         contentObjectives: Array.from(new Set([...(Array.isArray(stored.contentObjectives) ? stored.contentObjectives : CONTENT_OBJECTIVES)])),
         memberDetails: stored.memberDetails && typeof stored.memberDetails === "object" ? stored.memberDetails : {},
       };
-      if (Number(stored.schemaVersion || 1) < 8) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      if (storedVersion < 9) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
       return migrated;
     }
   } catch { /* Fall through to starter data. */ }
@@ -240,11 +289,11 @@ export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)
 
 function normalizedState(source) {
   if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 8) throw new Error("This backup was created by a newer version of WAVE.");
+  if (Number(source.schemaVersion || 1) > 9) throw new Error("This backup was created by a newer version of WAVE.");
   if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
   const activities = source.activities.map(normalizeActivity);
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     activities,
     recurrences: (source.recurrences || []).map(normalizeSchedule),
     team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),

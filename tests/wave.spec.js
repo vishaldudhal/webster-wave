@@ -139,7 +139,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
 
   await expect(page.getByRole("heading", { name: "Content Studio", exact: true })).toBeVisible();
   await expect(page.locator(".studio-row").filter({ hasText: "Why consistent digital growth beats random bursts" })).toBeVisible();
-  await expect(page.getByText("Demo AI", { exact: true })).toBeVisible();
+  await expect(page.locator(".studio-row").filter({ hasText: "Why consistent digital growth beats random bursts" }).getByText("Demo AI", { exact: true })).toBeVisible();
   await page.locator(".studio-row").filter({ hasText: "Why consistent digital growth beats random bursts" }).click();
   await expect(page.getByText("Demo AI output", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Consistency is a growth strategy", exact: true })).toBeVisible();
@@ -274,8 +274,33 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
   });
   await page.goto("/");
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(migrated.schemaVersion).toBe(8);
+  expect(migrated.schemaVersion).toBe(9);
   expect(migrated.activities.find((activity) => activity.id === "legacy").publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], accountStatuses: [], destination: "" }]);
+});
+
+test("existing planned content receives reviewable demo AI output", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("webster.wave.session.v1", "active");
+    localStorage.setItem("growth30.planner.v1", JSON.stringify({
+      schemaVersion: 8,
+      activities: [{ id: "team-culture", kind: "content", title: "Team and Culture", topic: "Team and Culture", date: "2026-12-07", vertical: "Marketing", owner: "Vishal", contentFormat: "Reel", contentStatus: "Draft", generationStatus: "not_connected", items: [], publicationTargets: [{ channel: "Instagram", status: "Draft", accounts: [], accountStatuses: [] }, { channel: "LinkedIn", status: "Draft", accounts: [], accountStatuses: [] }] }],
+      recurrences: [], team: ["Vishal"], verticals: ["Marketing"],
+    }));
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Content Studio" }).click();
+  await page.locator(".studio-row").filter({ hasText: "Team and Culture" }).click();
+  await expect(page.getByText("Demo AI output", { exact: true })).toBeVisible();
+  await expect(page.getByText("AI content is not available yet", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("What if team and culture was not just an idea", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review content" })).toBeVisible();
+  await page.screenshot({ path: "test-results/wave-team-culture-demo-output.png", fullPage: true });
+  const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
+  const content = migrated.activities.find((activity) => activity.id === "team-culture");
+  expect(migrated.schemaVersion).toBe(9);
+  expect(content.contentStatus).toBe("Ready for Review");
+  expect(content.generationStatus).toBe("ready");
+  expect(content.contentOutput.platformCopy).toHaveLength(2);
 });
 
 test("planner view, period and filters persist across reloads", async ({ page }) => {
