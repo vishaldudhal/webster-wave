@@ -41,6 +41,44 @@ const normalizeContentOutput = (output) => {
   return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length ? normalized : null;
 };
 
+const createDemoAiContent = (owner = DEFAULT_OWNER) => normalizeActivity({
+  id: "wave-demo-ai-content-v1",
+  demoContent: true,
+  title: "Consistency is a growth strategy",
+  topic: "Why consistent digital growth beats random bursts",
+  vertical: "Marketing",
+  kind: "content",
+  owner,
+  priority: "High",
+  date: shiftDate(today(), 2),
+  originalDate: shiftDate(today(), 2),
+  time: "17:30",
+  platform: "LinkedIn",
+  activityType: "Carousel",
+  category: "Brand Authority",
+  contentFormat: "Carousel",
+  contentStatus: "Ready for Review",
+  generationStatus: "ready",
+  additionalDetails: "Create a practical, founder-led carousel for Indian business owners. Keep the tone clear, credible and useful. End with a soft invitation to build a repeatable growth system.",
+  items: CONTENT_TEMPLATES.Carousel.map((label) => ({ label, done: true })),
+  publicationTargets: [
+    { channel: "LinkedIn", status: "Ready for Review", accounts: ["Webster Solutions"], accountStatuses: [{ account: "Webster Solutions", status: "Ready for Review" }] },
+    { channel: "Instagram", status: "Ready for Review", accounts: ["Webster Solutions"], accountStatuses: [{ account: "Webster Solutions", status: "Ready for Review" }] },
+  ],
+  contentOutput: {
+    title: "Consistency is a growth strategy",
+    body: "Slide 1\nConsistency is a growth strategy.\n\nSlide 2\nMost businesses do not have an idea problem. They have an execution rhythm problem.\n\nSlide 3\nA week of intense activity followed by three quiet weeks creates noise, not momentum.\n\nSlide 4\nSustainable growth comes from a simple rhythm: plan the right work, assign clear ownership, execute every week, and review what moved.\n\nSlide 5\nThe goal is not to do more. It is to make the important actions repeatable.\n\nSlide 6\nWhen consistency becomes a system, growth stops depending on motivation.\n\nSlide 7\nBuild the rhythm. Protect it. Let it compound.",
+    creativeBrief: "Seven-slide editorial carousel using WAVE's forest green, warm ivory and sage palette. Keep each slide spacious with one strong thought, subtle progress cues and a clean closing frame. Use real team or working-session imagery only if it strengthens credibility.",
+    platformCopy: [
+      { channel: "LinkedIn", account: "Webster Solutions", text: "Most businesses do not need more growth ideas. They need a rhythm that turns the right ideas into consistent action.\n\nPlan clearly. Assign ownership. Execute weekly. Review honestly.\n\nThat is how momentum compounds without the constant pressure to start again.\n\n#BusinessGrowth #Execution #DigitalStrategy" },
+      { channel: "Instagram", account: "Webster Solutions", text: "Growth rarely comes from one big burst of activity. It comes from a rhythm your team can actually sustain.\n\nSave this as a reminder: the goal is not to do more. The goal is to make the important work repeatable.\n\n#ConsistentGrowth #BusinessSystems #WebsterSolutions" },
+    ],
+    generatedAt: new Date().toISOString(),
+    revision: 1,
+  },
+  history: [{ type: "demo-ai-output", note: "Demo content added for interface review.", at: new Date().toISOString() }],
+});
+
 export function normalizeActivity(activity = {}) {
   const date = activity.date || today();
   const legacyChannelName = normalizeMarketingChannel(activity.platform);
@@ -138,6 +176,7 @@ function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Busi
   let recurringDate = base;
   while (weekdayNumber(recurringDate) !== 5) recurringDate = shiftDate(recurringDate, 1);
   const activities = [
+    createDemoAiContent(profile.name || DEFAULT_OWNER),
     make(0, "Publish the November LinkedIn insight", "Marketing", { owner: "Aisha", platform: "LinkedIn", activityType: "Post", category: "Awareness", topic: "Why consistency compounds in digital growth", priority: "High", completed: 4, publicationTargets: [{ channel: "LinkedIn", status: "Scheduled" }, { channel: "Twitter / X", status: "Draft" }], details: "Final copy approved. Add the client-safe example and schedule for 5:30 PM.", notes: "Use the sage campaign template.", resources: "https://webster.co.in" }),
     make(0, "Follow up with five warm prospects", "Direct Outreach", { priority: "High", platform: "Email", activityType: "Follow-up", category: "Conversion", completed: 3, followUpDate: base, details: "Prioritize the prospects who opened the proposal twice.", notes: "Personalize the first line for each contact." }),
     make(0, "Qualify the new website enquiry", "Inbound", { owner: "Rahul", priority: "High", platform: "Website", activityType: "Call", category: "Lead generation", completed: 2, followUpDate: base, details: "Discovery call for a manufacturing website redesign.", resources: "https://webster.co.in/contact" }),
@@ -163,7 +202,7 @@ function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Busi
     make(-3, "Send the quarterly care-plan review", "Past Client Development", { completed: 6, platform: "Email", activityType: "Review", category: "Retention", outcome: "Renewal confirmed for another quarter." }),
   ];
   const recurrence = normalizeSchedule({ id: recurrenceId, frequency: "weekly", startDate: recurringDate, template: { title: "Friday pipeline and follow-up review", vertical: "Existing Network", owner: team[0], priority: "Medium", platform: "Meeting", activityType: "Review", category: "Relationship", additionalDetails: "Review every open conversation and set the next action.", fixed: true, checklist: VERTICAL_TEMPLATES["Existing Network"] } });
-  return { schemaVersion: 7, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
+  return { schemaVersion: 8, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
 }
 
 function readState() {
@@ -171,9 +210,12 @@ function readState() {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (stored && Array.isArray(stored.activities)) {
       const activities = stored.activities.map(normalizeActivity);
-      return {
+      if (Number(stored.schemaVersion || 1) < 8 && !activities.some((activity) => activity.id === "wave-demo-ai-content-v1")) {
+        activities.unshift(createDemoAiContent(stored.profile?.name || DEFAULT_OWNER));
+      }
+      const migrated = {
         ...stored,
-        schemaVersion: 7,
+        schemaVersion: 8,
         activities,
         recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule) : [],
         team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
@@ -186,6 +228,8 @@ function readState() {
         contentObjectives: Array.from(new Set([...(Array.isArray(stored.contentObjectives) ? stored.contentObjectives : CONTENT_OBJECTIVES)])),
         memberDetails: stored.memberDetails && typeof stored.memberDetails === "object" ? stored.memberDetails : {},
       };
+      if (Number(stored.schemaVersion || 1) < 8) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      return migrated;
     }
   } catch { /* Fall through to starter data. */ }
   return createDemoState();
@@ -196,11 +240,11 @@ export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)
 
 function normalizedState(source) {
   if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 7) throw new Error("This backup was created by a newer version of WAVE.");
+  if (Number(source.schemaVersion || 1) > 8) throw new Error("This backup was created by a newer version of WAVE.");
   if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
   const activities = source.activities.map(normalizeActivity);
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     activities,
     recurrences: (source.recurrences || []).map(normalizeSchedule),
     team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),

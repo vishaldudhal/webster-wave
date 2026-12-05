@@ -138,6 +138,14 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.locator("#overlay").getByRole("button", { name: "Plan content", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Content Studio", exact: true })).toBeVisible();
+  await expect(page.locator(".studio-row").filter({ hasText: "Why consistent digital growth beats random bursts" })).toBeVisible();
+  await expect(page.getByText("Demo AI", { exact: true })).toBeVisible();
+  await page.locator(".studio-row").filter({ hasText: "Why consistent digital growth beats random bursts" }).click();
+  await expect(page.getByText("Demo AI output", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Consistency is a growth strategy", exact: true })).toBeVisible();
+  await expect(page.getByText("Most businesses do not need more growth ideas.", { exact: false })).toBeVisible();
+  await page.screenshot({ path: "test-results/wave-demo-ai-content.png", fullPage: true });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.locator(".studio-row").filter({ hasText: "Multi-channel launch proof" })).toBeVisible();
   const studioType = await page.evaluate(() => {
     const size = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
@@ -200,7 +208,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   await page.getByRole("button", { name: "Submit for review" }).click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.locator("#notificationButton").click();
-  await expect(page.locator("#notificationsPopover").getByText("Content is ready for your review", { exact: true })).toHaveCount(0);
+  await expect(page.locator('#notificationsPopover [data-notification]').filter({ hasText: "Multi-channel launch proof" })).toHaveCount(0);
   await page.locator("#notificationButton").click();
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("growth30.planner.v1"));
@@ -213,7 +221,7 @@ test("login, modules, multi-channel planning and mobile containment", async ({ p
   const dismissReloadBriefing = page.getByRole("button", { name: "Dismiss", exact: true });
   if (await dismissReloadBriefing.isVisible()) await dismissReloadBriefing.click();
   await page.locator("#notificationButton").click();
-  await expect(page.locator("#notificationsPopover").getByText("Content is ready for your review", { exact: true })).toBeVisible();
+  await expect(page.locator('#notificationsPopover [data-notification]').filter({ hasText: "Multi-channel launch proof" })).toBeVisible();
   await page.locator('#notificationsPopover [data-notification]').filter({ hasText: "Multi-channel launch proof" }).click();
   await expect(page.locator(".content-review-modal h2")).toHaveText("Multi-channel launch proof");
   await expect(page.getByText("A real generated draft for review.", { exact: true })).toBeVisible();
@@ -266,8 +274,8 @@ test("version 3 plans migrate without losing activities", async ({ page }) => {
   });
   await page.goto("/");
   const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(migrated.schemaVersion).toBe(7);
-  expect(migrated.activities[0].publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], accountStatuses: [], destination: "" }]);
+  expect(migrated.schemaVersion).toBe(8);
+  expect(migrated.activities.find((activity) => activity.id === "legacy").publicationTargets).toEqual([{ channel: "LinkedIn", status: "Scheduled", accounts: [], accountStatuses: [], destination: "" }]);
 });
 
 test("planner view, period and filters persist across reloads", async ({ page }) => {
