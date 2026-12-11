@@ -1,509 +1,141 @@
-import { BUSINESS_ACTIVITY_TEMPLATES, CONTENT_LIFECYCLE, CONTENT_OBJECTIVES, CONTENT_TEMPLATES, DEFAULT_OWNER, DEFAULT_VERTICALS, MARKETING_CHANNELS, MAX_DAILY_OPEN, PRIORITIES, STORAGE_KEY, VERTICAL_TEMPLATES } from "./config.js";
-import { dateRange, firstOfMonth, lastOfMonth, parseDate, shiftDate, shiftMonth, today, toLocalDate, weekdayNumber } from "./dates.js";
+import { DEFAULT_OWNER, MARKETING_CHANNELS, STORAGE_KEY } from "./config.js";
 
+export const SCHEMA_VERSION = 12;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-export const progress = (activity) => activity.items.length ? Math.round((activity.items.filter((item) => item.done).length / activity.items.length) * 100) : activity.manualDone ? 100 : 0;
-export const statusOf = (activity) => progress(activity) === 100 ? "Completed" : progress(activity) ? "In progress" : "Scheduled";
-export const isFollowUpDue = (activity) => activity.followUpDate && activity.followUpDate <= today() && !activity.followUpDone;
-
-const cleanText = (value) => String(value || "").trim();
-const normalizeItem = (item) => ({ id: item?.id || uid(), label: cleanText(item?.label) || "Checklist item", done: Boolean(item?.done) });
-const normalizeAttachment = (file) => ({ id: file?.id || uid(), name: cleanText(file?.name) || "Attachment", type: cleanText(file?.type), size: Number(file?.size || 0), data: String(file?.data || "") });
-const normalizeMarketingChannel = (value) => ({ Blog: "Website", Blogs: "Website", "Life at Webster Blog": "Website", "General Blog": "Website", Twitter: "X", "Twitter / X": "X" }[cleanText(value)] || cleanText(value));
-const normalizeLifecycle = (value, fallback = "Draft") => {
-  const migrated = value === "Idea" || value === "Planned" ? "Draft" : value === "In review" || value === "In Review" ? "Ready for Review" : value;
-  return CONTENT_LIFECYCLE.includes(migrated) ? migrated : fallback;
-};
-const normalizePublicationTarget = (target) => {
-  const channel = normalizeMarketingChannel(target?.channel);
-  const accounts = Array.isArray(target?.accounts) ? Array.from(new Set(target.accounts.map(cleanText).filter(Boolean))) : [];
-  const legacyDestination = channel === "Website" && ["Life at Webster", "General Blog"].includes(cleanText(target?.blogType)) ? cleanText(target.blogType) : "";
-  const status = normalizeLifecycle(target?.status, "Draft");
-  const savedAccountStatuses = new Map((Array.isArray(target?.accountStatuses) ? target.accountStatuses : []).map((item) => [cleanText(item?.account), normalizeLifecycle(item?.status, status)]));
-  const accountStatuses = accounts.map((account) => ({ account, status: savedAccountStatuses.get(account) || status }));
-  return { channel, status, accounts, accountStatuses, destination: cleanText(target?.destination) || legacyDestination };
-};
-const normalizeContentOutput = (output) => {
-  if (!output || typeof output !== "object") return null;
-  const platformCopy = Array.isArray(output.platformCopy) ? output.platformCopy.map((item) => ({
-    channel: cleanText(item?.channel),
-    account: cleanText(item?.account),
-    text: String(item?.text || ""),
-  })).filter((item) => item.channel && item.text.trim()) : [];
-  const normalized = {
-    title: cleanText(output.title),
-    body: String(output.body || ""),
-    creativeBrief: String(output.creativeBrief || ""),
-    platformCopy,
-    generatedAt: cleanText(output.generatedAt),
-    revision: Math.max(1, Number(output.revision || 1)),
-    assets: Array.isArray(output.assets) ? output.assets.map((asset) => ({
-      id: cleanText(asset?.id) || uid(),
-      type: cleanText(asset?.type) || "image",
-      url: cleanText(asset?.url),
-      alt: cleanText(asset?.alt) || "Generated content visual",
-      role: cleanText(asset?.role) || "Generated visual",
-      channel: cleanText(asset?.channel),
-      aspectRatio: cleanText(asset?.aspectRatio),
-    })).filter((asset) => asset.url) : [],
-  };
-  return normalized.title || normalized.body.trim() || normalized.creativeBrief.trim() || normalized.platformCopy.length || normalized.assets.length ? normalized : null;
+const clean = (value) => String(value ?? "").trim();
+const nowIso = () => new Date().toISOString();
+const visualA = "/demo-ai/consistency-carousel-cover.jpg";
+const visualB = "/demo-ai/team-culture-reel-cover.jpg";
+const specs = {
+  LinkedIn: { count: 3, width: 1080, height: 1080, label: "PDF page" },
+  Instagram: { count: 3, width: 1080, height: 1350, label: "Carousel slide" },
+  Facebook: { count: 1, width: 1200, height: 630, label: "Post image" },
+  X: { count: 1, width: 1600, height: 900, label: "Post image" },
 };
 
-const demoAssetsFor = (activity = {}) => {
-  const topic = cleanText(activity.topic || activity.title).toLowerCase();
-  const teamVisual = topic.includes("team") || topic.includes("culture") || ["Reel", "Short", "Video"].includes(cleanText(activity.contentFormat));
-  return teamVisual ? [{
-    id: `demo-team-visual-${activity.id || "content"}`,
-    type: "image",
-    url: "/demo-ai/team-culture-reel-cover.jpg",
-    alt: "Indian creative team collaborating in a modern studio",
-    role: ["Reel", "Short", "Video"].includes(cleanText(activity.contentFormat)) ? "Reel cover" : "Primary visual",
-    channel: "Instagram",
-    aspectRatio: "4:5",
-  }] : [{
-    id: `demo-growth-visual-${activity.id || "content"}`,
-    type: "image",
-    url: "/demo-ai/consistency-carousel-cover.jpg",
-    alt: "Editorial planning workspace representing consistent growth",
-    role: cleanText(activity.contentFormat) === "Carousel" ? "Carousel cover" : "Primary visual",
-    channel: "LinkedIn · Instagram",
-    aspectRatio: "1:1",
-  }];
-};
-
-const addDemoAssets = (activity) => {
-  if (!activity.contentOutput) return activity;
-  if (!activity.contentOutput.assets?.length) activity.contentOutput.assets = demoAssetsFor(activity);
-  return activity;
-};
-
-const createDemoOutput = (activity = {}) => {
-  const topic = cleanText(activity.topic || activity.title) || "Your planned content";
-  const format = cleanText(activity.contentFormat || activity.activityType) || "Content";
-  const channels = Array.from(new Map((activity.publicationTargets || []).map((target) => [normalizeMarketingChannel(target.channel), target])).values()).filter((target) => normalizeMarketingChannel(target.channel));
-  const body = ["Reel", "Short", "Video"].includes(format)
-    ? `Hook\nWhat if ${topic.toLowerCase()} was not just an idea, but something your audience could see and feel?\n\nOpening\nStart with a real moment that makes the topic immediately relatable.\n\nCore message\nShow why this matters, what often gets missed, and one practical takeaway the audience can use today.\n\nClosing\nBring the story back to the people behind it and end with a simple invitation to join the conversation.`
-    : `Opening\n${topic} deserves more than a quick update. It is a chance to share what matters, make the idea useful, and give the audience a reason to engage.\n\nKey message\nLead with one clear insight, support it with a practical example, and keep the language direct and human.\n\nClosing\nEnd with a thoughtful question or a simple next step that feels natural for the audience.`;
-  const platformCopy = channels.map((target) => {
-    const channel = normalizeMarketingChannel(target.channel);
-    const account = cleanText(target.accounts?.[0]) || (channel === "Website" ? cleanText(target.destination) : "Webster Solutions");
-    const text = channel === "Instagram"
-      ? `${topic}.\n\nA closer look at the idea, the people behind it, and why it matters. Save this for later and tell us what stood out to you.\n\n#WebsterSolutions #TeamWebster #Growth`
-      : channel === "LinkedIn"
-        ? `${topic}.\n\nThe strongest work is rarely about one isolated action. It comes from clear thinking, consistent execution, and people who care about the outcome.\n\nHere is what we are learning and why it matters.\n\n#BusinessGrowth #Execution #WebsterSolutions`
-        : `${topic}\n\nA clear, useful take on the idea with one practical insight the audience can apply.`;
-    return { channel, account, text };
+function assetsFor(channel, saved = []) {
+  const spec = specs[channel];
+  if (!spec) return [];
+  return Array.from({ length: spec.count }, (_, index) => {
+    const old = saved[index] || {};
+    return {
+      id: old.id || uid(), role: old.role || `${spec.label} ${index + 1}`,
+      width: Number(old.width) || spec.width, height: Number(old.height) || spec.height,
+      type: channel === "LinkedIn" ? "pdf-page" : "image",
+      url: old.status === "missing" ? clean(old.url) : clean(old.url) || (index % 2 ? visualB : visualA),
+      status: old.status === "missing" ? "missing" : "ready",
+      name: clean(old.name) || `${channel.toLowerCase()}-${index + 1}.jpg`,
+    };
   });
+}
+function splitCopy(text = "") {
+  const hashtags = (String(text).match(/#[\w-]+/g) || []).join(" ");
+  return { caption: String(text).replace(/(?:\s*#[\w-]+)+\s*$/g, "").trim(), hashtags };
+}
+function draftFor(channel, post, saved = {}) {
+  const oldCopy = (post.contentOutput?.platformCopy || []).find((item) => item.channel === channel)?.text || "";
+  const parts = splitCopy(oldCopy);
   return {
-    title: topic,
-    body,
-    creativeBrief: `Create a polished ${format.toLowerCase()} in WAVE's forest green, warm ivory and sage palette. Keep the visual direction spacious, human and credible. Use strong opening typography, real working moments where relevant, and a restrained closing frame with the Webster identity.`,
-    platformCopy,
-    generatedAt: new Date().toISOString(),
-    revision: 1,
-    assets: demoAssetsFor(activity),
+    channel,
+    caption: clean(saved.caption) || parts.caption || `${post.topic || post.title}\n\nA practical perspective from Webster Solutions, created to help teams turn better ideas into consistent progress.`,
+    hashtags: clean(saved.hashtags) || parts.hashtags || `#WebsterSolutions #${channel.replace(/\W/g, "")} #DigitalGrowth`,
+    link: clean(saved.link),
+    status: ["Approved", "Scheduled", "Published"].includes(saved.status) ? saved.status : "Ready for Review",
+    assets: assetsFor(channel, saved.assets || (post.contentOutput?.assets || []).filter((asset) => clean(asset.channel).includes(channel))),
   };
-};
-
-const addDemoOutput = (activity) => {
-  if (activity.contentOutput) return activity;
-  activity.demoContent = true;
-  activity.contentOutput = normalizeContentOutput(createDemoOutput(activity));
-  activity.generationStatus = "ready";
-  if (["Draft", "In Production"].includes(activity.contentStatus)) {
-    activity.contentStatus = "Ready for Review";
-    activity.publicationTargets.forEach((target) => {
-      if (target.status !== "Published") target.status = "Ready for Review";
-      target.accountStatuses?.forEach((account) => { if (account.status !== "Published") account.status = "Ready for Review"; });
-    });
-  }
-  activity.history.push({ type: "demo-ai-output", note: "Demo AI output added for interface review.", at: new Date().toISOString() });
-  activity.updatedAt = new Date().toISOString();
-  return activity;
-};
-
-export function generatePostDrafts(id) {
-  const activity = state.activities.find((item) => item.id === id && item.kind === "content");
-  if (!activity) return null;
-  const revision = Math.max(0, Number(activity.contentOutput?.revision || 0)) + 1;
-  activity.contentOutput = normalizeContentOutput({ ...createDemoOutput(activity), revision });
-  activity.demoContent = false;
-  activity.generationStatus = "ready";
-  activity.contentStatus = "Ready for Review";
-  activity.publicationTargets.forEach((target) => {
-    target.status = "Ready for Review";
-    target.accountStatuses = (target.accounts || []).map((account) => ({ account, status: "Ready for Review" }));
+}
+function isThrowaway(post) {
+  const id = clean(post?.id).toLowerCase();
+  return post?.demoContent === true || post?.testPost === true || /^(wave-demo|demo-post|test-post|playwright-)/.test(id);
+}
+export function normalizePost(post = {}) {
+  const legacyChannels = (post.publicationTargets || []).map((target) => target.channel);
+  const channels = [...new Set((post.channels || legacyChannels).filter((channel) => MARKETING_CHANNELS.includes(channel)))];
+  const channelDrafts = channels.map((channel) => {
+    const saved = (post.channelDrafts || []).find((draft) => draft.channel === channel) || {};
+    const legacy = (post.publicationTargets || []).find((target) => target.channel === channel);
+    if (!saved.status && legacy?.status) saved.status = legacy.status;
+    return draftFor(channel, post, saved);
   });
-  activity.history.push({ type: "generated", note: "Channel drafts generated.", at: new Date().toISOString() });
-  activity.updatedAt = new Date().toISOString();
-  save();
-  return activity;
-}
-
-const createDemoAiContent = (owner = DEFAULT_OWNER) => normalizeActivity({
-  id: "wave-demo-ai-content-v1",
-  demoContent: true,
-  title: "Consistency is a growth strategy",
-  topic: "Why consistent digital growth beats random bursts",
-  vertical: "Marketing",
-  kind: "content",
-  owner,
-  priority: "High",
-  date: shiftDate(today(), 2),
-  originalDate: shiftDate(today(), 2),
-  time: "17:30",
-  platform: "LinkedIn",
-  activityType: "Carousel",
-  category: "Brand Authority",
-  contentFormat: "Carousel",
-  contentStatus: "Ready for Review",
-  generationStatus: "ready",
-  additionalDetails: "Create a practical, founder-led carousel for Indian business owners. Keep the tone clear, credible and useful. End with a soft invitation to build a repeatable growth system.",
-  items: CONTENT_TEMPLATES.Carousel.map((label) => ({ label, done: true })),
-  publicationTargets: [
-    { channel: "LinkedIn", status: "Ready for Review", accounts: ["Webster Solutions"], accountStatuses: [{ account: "Webster Solutions", status: "Ready for Review" }] },
-    { channel: "Instagram", status: "Ready for Review", accounts: ["Webster Solutions"], accountStatuses: [{ account: "Webster Solutions", status: "Ready for Review" }] },
-  ],
-  contentOutput: {
-    title: "Consistency is a growth strategy",
-    body: "Slide 1\nConsistency is a growth strategy.\n\nSlide 2\nMost businesses do not have an idea problem. They have an execution rhythm problem.\n\nSlide 3\nA week of intense activity followed by three quiet weeks creates noise, not momentum.\n\nSlide 4\nSustainable growth comes from a simple rhythm: plan the right work, assign clear ownership, execute every week, and review what moved.\n\nSlide 5\nThe goal is not to do more. It is to make the important actions repeatable.\n\nSlide 6\nWhen consistency becomes a system, growth stops depending on motivation.\n\nSlide 7\nBuild the rhythm. Protect it. Let it compound.",
-    creativeBrief: "Seven-slide editorial carousel using WAVE's forest green, warm ivory and sage palette. Keep each slide spacious with one strong thought, subtle progress cues and a clean closing frame. Use real team or working-session imagery only if it strengthens credibility.",
-    platformCopy: [
-      { channel: "LinkedIn", account: "Webster Solutions", text: "Most businesses do not need more growth ideas. They need a rhythm that turns the right ideas into consistent action.\n\nPlan clearly. Assign ownership. Execute weekly. Review honestly.\n\nThat is how momentum compounds without the constant pressure to start again.\n\n#BusinessGrowth #Execution #DigitalStrategy" },
-      { channel: "Instagram", account: "Webster Solutions", text: "Growth rarely comes from one big burst of activity. It comes from a rhythm your team can actually sustain.\n\nSave this as a reminder: the goal is not to do more. The goal is to make the important work repeatable.\n\n#ConsistentGrowth #BusinessSystems #WebsterSolutions" },
-    ],
-    generatedAt: new Date().toISOString(),
-    revision: 1,
-    assets: [{ id: "demo-consistency-cover", type: "image", url: "/demo-ai/consistency-carousel-cover.jpg", alt: "Editorial planning workspace representing consistent growth", role: "Carousel cover", channel: "LinkedIn · Instagram", aspectRatio: "1:1" }],
-  },
-  history: [{ type: "demo-ai-output", note: "Demo content added for interface review.", at: new Date().toISOString() }],
-});
-
-export function normalizeActivity(activity = {}) {
-  const date = activity.date || today();
-  const legacyChannelName = normalizeMarketingChannel(activity.platform);
-  const legacyChannel = activity.vertical === "Marketing" && MARKETING_CHANNELS.includes(legacyChannelName) ? [{ channel: legacyChannelName, status: activity.manualDone ? "Published" : "Scheduled" }] : [];
+  const derived = deriveStatus({ channelDrafts });
   return {
-    ...activity,
-    id: activity.id || uid(),
-    title: cleanText(activity.title) || "Untitled activity",
-    vertical: cleanText(activity.vertical) || "Marketing",
-    date,
-    originalDate: activity.originalDate || date,
-    owner: cleanText(activity.owner) || DEFAULT_OWNER,
-    priority: PRIORITIES.includes(activity.priority) ? activity.priority : "Medium",
-    platform: cleanText(activity.platform),
-    activityType: cleanText(activity.activityType),
-    category: cleanText(activity.category),
-    kind: activity.kind === "content" || (activity.vertical === "Marketing" && (activity.publicationTargets?.length || activity.contentFormat)) ? "content" : "activity",
-    contentFormat: cleanText(activity.contentFormat),
-    contentStatus: normalizeLifecycle(activity.contentStatus || (activity.manualDone ? "Published" : "Draft")),
-    time: cleanText(activity.time),
-    contactDetails: cleanText(activity.contactDetails),
-    meetingLink: cleanText(activity.meetingLink),
-    location: cleanText(activity.location),
-    reviewNotes: String(activity.reviewNotes || ""),
-    generationStatus: ["not_connected", "queued", "generating", "ready", "revising", "failed"].includes(activity.generationStatus) ? activity.generationStatus : "not_connected",
-    contentOutput: normalizeContentOutput(activity.contentOutput),
-    blogType: cleanText(activity.blogType) || (activity.platform === "Life at Webster Blog" ? "Life at Webster" : activity.platform === "General Blog" ? "General Blog" : ""),
-    topic: cleanText(activity.topic),
-    additionalDetails: cleanText(activity.additionalDetails),
-    notes: String(activity.notes || ""),
-    resources: String(activity.resources || ""),
-    outcome: String(activity.outcome || ""),
-    followUpDate: activity.followUpDate || "",
-    followUpDone: Boolean(activity.followUpDone),
-    fixed: Boolean(activity.fixed),
-    manualDone: Boolean(activity.manualDone),
-    items: Array.isArray(activity.items) ? activity.items.map(normalizeItem) : [],
-    attachments: Array.isArray(activity.attachments) ? activity.attachments.map(normalizeAttachment) : [],
-    publicationTargets: Array.from(new Map((Array.isArray(activity.publicationTargets) ? activity.publicationTargets : legacyChannel).map(normalizePublicationTarget).filter((target) => target.channel).map((target) => [target.channel, target])).values()),
-    history: Array.isArray(activity.history) ? activity.history : [],
-    recurrenceId: activity.recurrenceId || "",
-    occurrenceDate: activity.occurrenceDate || (activity.recurrenceId ? date : ""),
-    createdAt: activity.createdAt || new Date().toISOString(),
-    updatedAt: activity.updatedAt || new Date().toISOString(),
+    id: post.id || uid(), kind: "content",
+    title: clean(post.title || post.topic) || "Untitled post",
+    topic: clean(post.topic || post.title) || "Untitled post",
+    date: clean(post.date), time: clean(post.time),
+    extraInstructions: clean(post.extraInstructions || post.additionalDetails),
+    referenceLinks: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [],
+    referenceFiles: Array.isArray(post.referenceFiles) ? post.referenceFiles : [],
+    channels, channelDrafts, contentStatus: derived,
+    createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso(),
   };
 }
-
-function normalizeSchedule(schedule = {}) {
+function initialState(profile = {}) {
   return {
-    id: schedule.id || uid(),
-    frequency: ["weekly", "monthly", "weekdays"].includes(schedule.frequency) ? schedule.frequency : "weekly",
-    startDate: schedule.startDate || today(),
-    until: schedule.until || "",
-    weekdays: Array.isArray(schedule.weekdays) ? schedule.weekdays.map(Number).filter((day) => day >= 0 && day <= 6) : [],
-    template: { ...(schedule.template || {}) },
-    createdAt: schedule.createdAt || new Date().toISOString(),
-    updatedAt: schedule.updatedAt || new Date().toISOString(),
+    schemaVersion: SCHEMA_VERSION, activities: [],
+    profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: "Social Media Manager" },
+    settings: { notificationReviews: true, notificationPublishing: true },
   };
 }
-
-function templateFrom(activity) {
-  return {
-    title: activity.kind === "content" ? "Untitled content" : activity.title, vertical: activity.vertical, owner: activity.owner, priority: activity.priority, kind: activity.kind,
-    contentFormat: activity.contentFormat, contentStatus: activity.kind === "content" ? "Draft" : activity.contentStatus,
-    platform: activity.platform, activityType: activity.activityType, category: activity.category, blogType: activity.blogType,
-    topic: activity.kind === "content" ? "" : activity.topic, additionalDetails: activity.additionalDetails, notes: activity.notes,
-    time: activity.time, contactDetails: activity.contactDetails, meetingLink: activity.meetingLink, location: activity.location, reviewNotes: "",
-    resources: activity.resources, outcome: "", followUpDate: "", followUpDone: false,
-    fixed: activity.fixed, attachments: activity.attachments, publicationTargets: activity.publicationTargets.map((target) => ({ ...target, status: activity.kind === "content" ? "Draft" : target.status })),
-    checklist: activity.items.map((item) => item.label),
-  };
+function migrate(raw) {
+  const base = initialState(raw?.profile);
+  const source = Array.isArray(raw?.activities) ? raw.activities : Array.isArray(raw?.posts) ? raw.posts : [];
+  base.activities = source.filter((post) => !isThrowaway(post) && (post.kind === "content" || post.vertical === "Marketing" || post.channels?.length)).map(normalizePost);
+  base.settings = { ...base.settings, ...(raw?.settings || {}) };
+  return base;
 }
-
-function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Social Media Manager" }) {
-  const owner = profile.name || DEFAULT_OWNER;
-  return {
-    schemaVersion: 11,
-    activities: [createDemoAiContent(owner)],
-    recurrences: [],
-    team: [owner],
-    verticals: ["Marketing"],
-    profile: { name: owner, email: profile.email || "", role: profile.role || "Social Media Manager", avatar: profile.avatar || "" },
-    settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true },
-    templates: {},
-    activityTemplates: {},
-    contentTemplates: { ...CONTENT_TEMPLATES },
-    contentObjectives: [...CONTENT_OBJECTIVES],
-    memberDetails: {},
-  };
+function load() {
+  try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); }
+  catch { return initialState(); }
 }
-
-function readState() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (stored && Array.isArray(stored.activities)) {
-      const storedVersion = Number(stored.schemaVersion || 1);
-      const activities = stored.activities.map((source) => {
-        const activity = normalizeActivity(source);
-        const hasContentPlan = source?.kind === "content" || Boolean(source?.contentFormat) || Boolean(source?.publicationTargets?.length);
-        if (storedVersion < 9 && hasContentPlan && activity.kind === "content" && !activity.contentOutput) addDemoOutput(activity);
-        if (storedVersion < 10 && activity.demoContent && activity.contentOutput) addDemoAssets(activity);
-        return activity;
-      }).filter((activity) => activity.kind === "content");
-      const migrated = {
-        ...stored,
-        schemaVersion: 11,
-        activities,
-        recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule).filter((schedule) => schedule.template?.kind === "content") : [],
-        team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
-        verticals: ["Marketing"],
-        profile: { name: stored.profile?.name || DEFAULT_OWNER, email: stored.profile?.email || "", role: stored.profile?.role === "Business Development" ? "Social Media Manager" : stored.profile?.role || "Social Media Manager", avatar: stored.profile?.avatar || "" },
-        settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true, ...(stored.settings || {}), reminderEnabled: false, autoReschedule: false },
-        templates: {},
-        activityTemplates: {},
-        contentTemplates: { ...CONTENT_TEMPLATES, ...(stored.contentTemplates || {}) },
-        contentObjectives: Array.from(new Set([...(Array.isArray(stored.contentObjectives) ? stored.contentObjectives : CONTENT_OBJECTIVES)])),
-        memberDetails: stored.memberDetails && typeof stored.memberDetails === "object" ? stored.memberDetails : {},
-      };
-      if (storedVersion < 11) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      return migrated;
-    }
-  } catch { /* Fall through to starter data. */ }
-  return createDemoState();
-}
-
-export const state = readState();
+export const state = load();
 export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-
-function normalizedState(source) {
-  if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 11) throw new Error("This backup was created by a newer version of WAVE.");
-  if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
-  const activities = source.activities.map(normalizeActivity).filter((activity) => activity.kind === "content");
-  return {
-    schemaVersion: 11,
-    activities,
-    recurrences: (source.recurrences || []).map(normalizeSchedule).filter((schedule) => schedule.template?.kind === "content"),
-    team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),
-    verticals: ["Marketing"],
-    profile: { name: source.profile?.name || DEFAULT_OWNER, email: source.profile?.email || "", role: source.profile?.role === "Business Development" ? "Social Media Manager" : source.profile?.role || "Social Media Manager", avatar: source.profile?.avatar || "" },
-    settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true, ...(source.settings || {}), reminderEnabled: false, autoReschedule: false },
-    templates: {},
-    activityTemplates: {},
-    contentTemplates: { ...CONTENT_TEMPLATES, ...(source.contentTemplates || {}) },
-    contentObjectives: Array.from(new Set([...(Array.isArray(source.contentObjectives) ? source.contentObjectives : CONTENT_OBJECTIVES)])),
-    memberDetails: source.memberDetails && typeof source.memberDetails === "object" ? source.memberDetails : {},
-  };
+save();
+export function createPost(payload) {
+  const post = normalizePost({ ...payload, title: payload.topic, contentStatus: "Ready for Review" });
+  state.activities.unshift(post); save(); return post;
 }
-
-export function createBackup() {
-  return {
-    format: "webster-wave-backup",
-    backupVersion: 1,
-    exportedAt: new Date().toISOString(),
-    appVersion: "2.0.0",
-    data: JSON.parse(JSON.stringify(state)),
-  };
+export function findPost(id) { return state.activities.find((post) => post.id === id); }
+export function updatePost(id, changes) {
+  const post = findPost(id); if (!post) return null;
+  Object.assign(post, changes, { updatedAt: nowIso() }); save(); return post;
 }
-
-export function restoreBackup(backup) {
-  const source = backup?.format === "webster-wave-backup" ? backup.data : backup;
-  const restored = normalizedState(source);
-  for (const key of Object.keys(state)) delete state[key];
-  Object.assign(state, restored);
-  save();
-  return { activities: state.activities.length, recurrences: state.recurrences.length };
+export function updateDraft(id, channel, changes) {
+  const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!draft) return null;
+  Object.assign(draft, changes); post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post;
 }
-
-export function loadDemoData() {
-  const demo = createDemoState(state.profile);
-  demo.settings = { ...state.settings };
-  demo.templates = { ...VERTICAL_TEMPLATES, ...state.templates };
-  demo.activityTemplates = { ...BUSINESS_ACTIVITY_TEMPLATES, ...state.activityTemplates };
-  demo.contentTemplates = { ...CONTENT_TEMPLATES, ...state.contentTemplates };
-  demo.contentObjectives = [...state.contentObjectives];
-  demo.memberDetails = { ...state.memberDetails };
-  for (const key of Object.keys(state)) delete state[key];
-  Object.assign(state, demo);
-  save();
-  return { activities: state.activities.length, recurrences: state.recurrences.length };
+export function deriveStatus(post) {
+  const drafts = post.channelDrafts || [];
+  if (drafts.length && drafts.every((draft) => draft.status === "Published")) return "Published";
+  if (drafts.length && drafts.every((draft) => ["Scheduled", "Published"].includes(draft.status))) return "Scheduled";
+  if (drafts.length && drafts.every((draft) => ["Approved", "Scheduled", "Published"].includes(draft.status))) return "Approved";
+  return "Ready for Review";
 }
-
-function occurrenceDates(schedule, throughDate) {
-  const end = schedule.until && schedule.until < throughDate ? schedule.until : throughDate;
-  if (schedule.startDate > end) return [];
-  if (schedule.frequency === "weekly") {
-    const dates = [];
-    for (let date = schedule.startDate; date <= end; date = shiftDate(date, 7)) dates.push(date);
-    return dates;
-  }
-  if (schedule.frequency === "monthly") {
-    const dates = [];
-    const wantedDay = parseDate(schedule.startDate).getDate();
-    for (let cursor = firstOfMonth(schedule.startDate); cursor <= end; cursor = shiftMonth(cursor, 1)) {
-      const month = parseDate(cursor);
-      const lastValidDay = parseDate(lastOfMonth(cursor)).getDate();
-      const candidate = new Date(month.getFullYear(), month.getMonth(), Math.min(wantedDay, lastValidDay), 12);
-      const value = toLocalDate(candidate);
-      if (value >= schedule.startDate && value <= end) dates.push(value);
-    }
-    return dates;
-  }
-  const weekdays = schedule.weekdays.length ? schedule.weekdays : [weekdayNumber(schedule.startDate)];
-  return dateRange(schedule.startDate, end).filter((date) => weekdays.includes(weekdayNumber(date)));
+export function approveChannel(id, channel) { return updateDraft(id, channel, { status: "Approved" }); }
+export function approveAll(id) {
+  const post = findPost(id); if (!post) return null;
+  post.channelDrafts.forEach((draft) => { if (draft.assets.every((asset) => asset.status === "ready" && asset.url)) draft.status = "Approved"; });
+  post.contentStatus = deriveStatus(post); save(); return post;
 }
-
-function occurrenceFrom(schedule, date) {
-  const template = schedule.template;
-  return normalizeActivity({
-    ...template,
-    id: uid(), date, originalDate: date, recurrenceId: schedule.id, occurrenceDate: date,
-    followUpDate: "", followUpDone: false, manualDone: false, history: [],
-    items: (template.checklist || []).map((label) => ({ id: uid(), label, done: false })),
-  });
+export function updateAsset(id, channel, assetId, changes) {
+  const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); const asset = draft?.assets.find((item) => item.id === assetId); if (!asset) return null;
+  Object.assign(asset, changes); if (!asset.url) asset.status = "missing"; post.updatedAt = nowIso(); save(); return post;
 }
-
-export function syncRecurrences(throughDate = lastOfMonth(shiftMonth(firstOfMonth(), 2))) {
-  let changed = false;
-  for (const schedule of state.recurrences) {
-    for (const date of occurrenceDates(schedule, throughDate)) {
-      const exists = state.activities.some((activity) => activity.recurrenceId === schedule.id && activity.occurrenceDate === date);
-      if (!exists) { state.activities.push(occurrenceFrom(schedule, date)); changed = true; }
-    }
-  }
-  if (changed) save();
-  return changed;
+export function canSchedule(post) {
+  if (!post?.date || !post?.time || new Date(`${post.date}T${post.time}`) <= new Date()) return { ok: false, reason: "Choose a future publishing date and time." };
+  if (post.channelDrafts.some((draft) => draft.assets.some((asset) => asset.status !== "ready" || !asset.url))) return { ok: false, reason: "Every channel needs all assets before scheduling." };
+  if (post.channelDrafts.some((draft) => !["Approved", "Scheduled", "Published"].includes(draft.status))) return { ok: false, reason: "Approve every selected channel before scheduling." };
+  return { ok: true, reason: "Ready to schedule." };
 }
-
-function nextAvailableWorkingDay(activity) {
-  const allowed = (value) => state.settings.workingDays.includes(weekdayNumber(value)) && !state.settings.holidays.includes(value);
-  const nextAllowed = (value) => { let candidate = shiftDate(value, 1); while (!allowed(candidate)) candidate = shiftDate(candidate, 1); return candidate; };
-  let candidate = allowed(today()) ? today() : nextAllowed(today());
-  while (true) {
-    const load = state.activities.filter((item) => item.id !== activity.id && item.date === candidate && progress(item) < 100).length;
-    if (load < MAX_DAILY_OPEN) return candidate;
-    candidate = nextAllowed(candidate);
-  }
+export function schedulePost(id) {
+  const post = findPost(id); const check = canSchedule(post); if (!check.ok) return check;
+  post.channelDrafts.forEach((draft) => { if (draft.status === "Approved") draft.status = "Scheduled"; }); post.contentStatus = deriveStatus(post); save(); return { ok: true, post };
 }
-
-export function carryForward() {
-  if (state.settings.autoReschedule === false) return [];
-  let changed = false;
-  for (const activity of state.activities) {
-    if (activity.fixed || activity.date >= today() || progress(activity) === 100) continue;
-    const destination = nextAvailableWorkingDay(activity);
-    if (destination !== activity.date) {
-      activity.history.push({ type: "carried", from: activity.date, to: destination, at: new Date().toISOString() });
-      activity.date = destination;
-      activity.updatedAt = new Date().toISOString();
-      changed = true;
-    }
-  }
-  if (changed) save();
-  return changed;
+export function publishPost(id) {
+  const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post;
 }
-
-function createSchedule(activity, recurrence) {
-  const schedule = normalizeSchedule({
-    id: uid(), frequency: recurrence.frequency, startDate: activity.date,
-    until: recurrence.until || "", weekdays: recurrence.weekdays || [], template: templateFrom(activity),
-  });
-  activity.recurrenceId = schedule.id;
-  activity.occurrenceDate = activity.date;
-  state.recurrences.push(schedule);
-  return schedule;
+export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
+export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.1.0", exportedAt: nowIso(), data: state }, null, 2); }
+export function restoreBackup(text) {
+  const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state;
 }
-
-export function addActivity(payload, recurrence = { frequency: "none" }) {
-  const activity = normalizeActivity({ ...payload, id: uid(), originalDate: payload.date, history: [] });
-  state.activities.push(activity);
-  if (recurrence.frequency && recurrence.frequency !== "none") createSchedule(activity, recurrence);
-  if (!state.team.includes(activity.owner)) state.team.push(activity.owner);
-  if (!state.verticals.includes(activity.vertical)) state.verticals.push(activity.vertical);
-  syncRecurrences(lastOfMonth(shiftMonth(firstOfMonth(activity.date), 2)));
-  save();
-  return activity;
-}
-
-export function updateActivity(id, payload, options = {}) {
-  const activity = state.activities.find((item) => item.id === id);
-  if (!activity) return null;
-  const previousDate = activity.date;
-  Object.assign(activity, normalizeActivity({ ...activity, ...payload, id: activity.id, createdAt: activity.createdAt }));
-  if (previousDate !== activity.date) activity.history.push({ type: "manual", from: previousDate, to: activity.date, at: new Date().toISOString() });
-  const recurrence = options.recurrence || { frequency: "none" };
-  const scope = options.scope || "occurrence";
-
-  if (scope === "series" && activity.recurrenceId) {
-    const schedule = state.recurrences.find((item) => item.id === activity.recurrenceId);
-    if (recurrence.frequency === "none") {
-      state.recurrences = state.recurrences.filter((item) => item.id !== activity.recurrenceId);
-      state.activities = state.activities.filter((item) => item.id === activity.id || item.recurrenceId !== activity.recurrenceId || item.occurrenceDate < activity.occurrenceDate || progress(item) > 0);
-      activity.recurrenceId = ""; activity.occurrenceDate = "";
-    } else if (schedule) {
-      schedule.frequency = recurrence.frequency;
-      schedule.weekdays = recurrence.weekdays || [];
-      schedule.until = recurrence.until || "";
-      schedule.startDate = activity.date;
-      schedule.template = templateFrom(activity);
-      schedule.updatedAt = new Date().toISOString();
-      state.activities = state.activities.filter((item) => item.id === activity.id || item.recurrenceId !== schedule.id || item.occurrenceDate < activity.occurrenceDate || progress(item) > 0);
-      activity.occurrenceDate = activity.date;
-      syncRecurrences(lastOfMonth(shiftMonth(firstOfMonth(activity.date), 2)));
-    }
-  } else if (!activity.recurrenceId && recurrence.frequency && recurrence.frequency !== "none") {
-    createSchedule(activity, recurrence);
-    syncRecurrences(lastOfMonth(shiftMonth(firstOfMonth(activity.date), 2)));
-  }
-
-  if (!state.team.includes(activity.owner)) state.team.push(activity.owner);
-  if (!state.verticals.includes(activity.vertical)) state.verticals.push(activity.vertical);
-  activity.updatedAt = new Date().toISOString();
-  save();
-  return activity;
-}
-
-export function deleteActivity(id, scope = "occurrence") {
-  const activity = state.activities.find((item) => item.id === id);
-  if (!activity) return;
-  if (scope === "series" && activity.recurrenceId) {
-    state.recurrences = state.recurrences.filter((item) => item.id !== activity.recurrenceId);
-    state.activities = state.activities.filter((item) => item.recurrenceId !== activity.recurrenceId);
-  } else state.activities = state.activities.filter((item) => item.id !== id);
-  save();
-}
-
-export function getSchedule(activity) { return activity?.recurrenceId ? state.recurrences.find((item) => item.id === activity.recurrenceId) || null : null; }
