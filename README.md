@@ -1,66 +1,44 @@
-# wave 1.2
+# wave 2.0
 
 **Webster Actions, Visibility & Execution**
 
-A premium, connected business development and marketing command centre for planning, publishing, recurring execution, and progress tracking across Webster's eight growth verticals.
+A focused social publishing workspace for generating channel-specific drafts, reviewing them, approving them, and tracking scheduled or published posts.
 
 - Live: https://webster-wave.vercel.app
 - Repository: https://github.com/vishaldudhal/webster-wave
 
-## Included
+## Product
 
-- Visual-first Overview with a consolidated live daily snapshot, interactive focus list, weekly momentum, outcome metrics, upcoming work, and vertical balance
-- Branded local workspace login, intentionally designed collapsible navigation, notifications, and profile controls
-- Approved custom lowercase wave identity with its integrated sage wave symbol and subtle by Webster endorsement
-- Focused Overview, Planner, Content Studio, and Settings navigation backed by one shared data model
-- Planner-based activity search, filtering, management, and historical access without a duplicate Activities module
-- Separate minimal **Plan an Activity** and **Plan Content** creation workflows
-- Content Studio for planned work, AI creation handoff, real-output review and approval, and per-account publishing visibility
-- Integration-ready content output model that never displays invented AI content or publishing results
-- Realistic 23-activity demo workspace for new browsers plus a protected Settings loader for existing workspaces
-- Synchronized monthly calendar and Monday-to-Sunday spreadsheet planner
-- Channel-by-day weekly marketing board with inline titles and independent publishing status per channel
-- Weekly planning fields for platform, activity type, category, topic, assignment, and details
-- Weekly, monthly, and weekday-based recurring schedules with fresh occurrence progress
-- Individual-occurrence and future-series editing without duplication
-- Detailed activity workspace with checklists, notes, local attachments, resource links, outcomes, and history
-- Central assignments plus vertical, status, and owner filtering without team logins
-- Eight business development verticals with customizable checklist templates
-- Capacity-aware working-day carry-forward with fixed-date and completed-work protection
-- Follow-up tracking, actionable notifications, and an independent configurable daily briefing
-- Categorized Settings for profile, team, templates, preferences, notifications, integrations, and data management
-- Frontend-ready integration surfaces that never imply a connection before real authorization exists
-- Backward-compatible version 10 migration of existing activity data
-- Local browser storage with no account or backend
-- Complete JSON backup and validated restore, including schedules and local attachments
-- Persistent navigation, planner view, dates, filters, and activity search across browser reloads
-- Responsive desktop and mobile layouts
+- Three destinations: **Posts**, **Calendar**, and **Settings**
+- One-screen post generator with a topic field and LinkedIn, Instagram, Facebook, and X channel chips
+- Optional format, objective, schedule, instructions, links, and reference files under **Advanced options**
+- One editable draft card per selected channel
+- Per-channel approval followed by **Schedule** and **Published** workflow states
+- Existing post detail drawer, notifications, search, filters, backup, restore, and responsive visual system
+- Local browser storage with no account backend or external publishing connection
+
+## Data migration
+
+Schema 11 preserves social content and removes business-development activities, BD recurrences, BD templates, the daily briefing, and BD demo records. New browsers receive one social-post example only.
+
+WAVE continues to use the original `growth30.planner.v1` local-storage key so the migration can run in place. Download a JSON backup from Settings before clearing browser data or moving to another device.
 
 ## Architecture
 
-- `src/store.js` owns activity persistence, migration, recurrence generation, and rescheduling.
-- `src/dates.js` contains calendar and working-day calculations.
-- `src/config.js` contains vertical, activity, and content templates plus planning suggestions.
-- `src/main.js` renders every view against the same shared activity state.
+- `src/main.js` renders Posts, Calendar, Settings, the generator, draft review, and post details.
+- `src/store.js` owns schema migration, local persistence, draft generation, workflow state, backup, and restore.
+- `src/config.js` contains social channels, objectives, formats, and shared constants.
 
-## Run locally
+## Local development
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
-
-## Production build
+## Verification
 
 ```bash
 npm run build
-npm run preview
+npm run test:e2e
 ```
-
-The deployable output is generated in `dist/`.
-
-## Data model
-
-WAVE stores activities, AI content output, generated visual assets, publishing targets, workspace settings, and recurring schedules in `localStorage` under the original `growth30.planner.v1` key. The version 10 schema is applied automatically without replacing old activities and adds clearly marked demo AI output and visual previews to planned content for interface review. Attachments are stored as browser-local data and limited to 1.5 MB per file. Use **Backup & restore** to download a complete portable JSON copy before clearing browser storage or moving to another device.

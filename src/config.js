@@ -6,7 +6,7 @@ export const STATUSES = ["Scheduled", "In progress", "Completed"];
 export const MAX_DAILY_OPEN = 6;
 export const SESSION_KEY = "webster.wave.session.v1";
 export const UI_KEY = "webster.wave.ui.v1";
-export const MARKETING_CHANNELS = ["Instagram", "Facebook", "LinkedIn", "X", "YouTube", "Website"];
+export const MARKETING_CHANNELS = ["LinkedIn", "Instagram", "Facebook", "X"];
 export const PUBLISHING_ACCOUNTS = {
   Instagram: ["Webster Solutions"],
   Facebook: ["Webster Solutions"],

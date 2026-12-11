@@ -1,12 +1,12 @@
 import "./styles.css";
 import "./typography.css";
-import { BLOG_TYPES, CATEGORY_SUGGESTIONS, CONTENT_FORMATS, DEFAULT_OWNER, DISMISS_KEY, MARKETING_CHANNELS, PLATFORM_SUGGESTIONS, PRIORITIES, PUBLISHING_ACCOUNTS, PUBLISHING_STATUSES, SESSION_KEY, STATUSES, UI_KEY, VERTICAL_TEMPLATES } from "./config.js";
+import { CONTENT_FORMATS, DEFAULT_OWNER, MARKETING_CHANNELS, PUBLISHING_STATUSES, SESSION_KEY, UI_KEY, VERTICAL_TEMPLATES } from "./config.js";
 import { daysInMonth, endOfWeek, firstOfMonth, lastOfMonth, monthTitle, niceDate, parseDate, shiftDate, shiftMonth, startOfWeek, today, weekDay } from "./dates.js";
-import { addActivity, carryForward, createBackup, deleteActivity, getSchedule, isFollowUpDue, loadDemoData, progress, restoreBackup, save, state, statusOf, syncRecurrences, uid, updateActivity } from "./store.js";
+import { addActivity, createBackup, deleteActivity, generatePostDrafts, getSchedule, loadDemoData, progress, restoreBackup, save, state, statusOf, syncRecurrences, uid, updateActivity } from "./store.js";
 
 const UI_DEFAULTS = {
-  activeModule: "overview",
-  viewMode: state.settings.defaultPlannerView || "week",
+  activeModule: "posts",
+  viewMode: "month",
   monthStart: firstOfMonth(),
   weekStart: startOfWeek(),
   selectedDate: today(),
@@ -26,20 +26,20 @@ function readUiPreferences() {
     const stored = JSON.parse(localStorage.getItem(UI_KEY) || "{}");
     const date = (value, fallback) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && !Number.isNaN(parseDate(value).getTime()) ? value : fallback;
     return {
-      activeModule: ["overview", "planner", "studio", "settings"].includes(stored.activeModule) ? stored.activeModule : stored.activeModule === "activities" ? "planner" : UI_DEFAULTS.activeModule,
-      viewMode: ["week", "month"].includes(stored.viewMode) ? stored.viewMode : "week",
+      activeModule: ["posts", "calendar", "settings"].includes(stored.activeModule) ? stored.activeModule : stored.activeModule === "planner" ? "calendar" : stored.activeModule === "studio" ? "posts" : UI_DEFAULTS.activeModule,
+      viewMode: "month",
       monthStart: firstOfMonth(date(stored.monthStart, UI_DEFAULTS.monthStart)),
       weekStart: startOfWeek(date(stored.weekStart, UI_DEFAULTS.weekStart)),
       selectedDate: date(stored.selectedDate, UI_DEFAULTS.selectedDate),
-      plannerFilter: ["All", "Marketing", "Business Development"].includes(stored.plannerFilter) ? stored.plannerFilter : UI_DEFAULTS.plannerFilter,
+      plannerFilter: "Marketing",
       activitySearch: typeof stored.activitySearch === "string" ? stored.activitySearch : UI_DEFAULTS.activitySearch,
       ownerFilter: typeof stored.ownerFilter === "string" ? stored.ownerFilter : UI_DEFAULTS.ownerFilter,
       verticalFilter: typeof stored.verticalFilter === "string" ? stored.verticalFilter : UI_DEFAULTS.verticalFilter,
-      statusFilter: ["All", ...STATUSES].includes(stored.statusFilter) ? stored.statusFilter : UI_DEFAULTS.statusFilter,
+      statusFilter: "All",
       studioFilter: ["All", "Draft", "In Production", "Ready for Review", "Approved", "Scheduled", "Published"].includes(stored.studioFilter) ? stored.studioFilter : UI_DEFAULTS.studioFilter,
       studioSearch: typeof stored.studioSearch === "string" ? stored.studioSearch : UI_DEFAULTS.studioSearch,
       sidebarCollapsed: stored.sidebarCollapsed === true,
-      settingsSection: ["profile", "team", "templates", "preferences", "notifications", "integrations", "data"].includes(stored.settingsSection) ? stored.settingsSection : UI_DEFAULTS.settingsSection,
+      settingsSection: ["profile", "templates", "notifications", "integrations", "data"].includes(stored.settingsSection) ? stored.settingsSection : UI_DEFAULTS.settingsSection,
     };
   } catch {
     return { ...UI_DEFAULTS };
@@ -48,7 +48,7 @@ function readUiPreferences() {
 
 const uiPreferences = readUiPreferences();
 let { activeModule, viewMode, monthStart, weekStart, selectedDate, plannerFilter, activitySearch, ownerFilter, verticalFilter, statusFilter, studioFilter, studioSearch, sidebarCollapsed, settingsSection } = uiPreferences;
-let settingsTemplateTab = "verticals";
+let settingsTemplateTab = "content";
 let overviewTrendKind = "activities";
 let overviewTrendRange = 7;
 if (ownerFilter !== "All" && !state.team.includes(ownerFilter)) ownerFilter = "All";
@@ -116,43 +116,39 @@ function render() {
   if (localStorage.getItem(SESSION_KEY) !== "active") { renderLogin(); return; }
   ensureVisibleRecurrences();
   const notifications = notificationItems();
-  const moduleTitles = { overview: ["Overview", `${weekDay(today())}, ${niceDate(today(), { year: "numeric" })} · Live execution snapshot`], planner: ["Planner", "Plan, manage and track every activity in one connected workspace."], studio: ["Content Studio", "Create, review, approve and track every planned piece of content."], settings: ["Settings", "Configure your workspace, team and planning rules."] };
+  const moduleTitles = { posts: ["Posts", "Generate, review, approve and schedule social media posts."], calendar: ["Calendar", "See every social post across your publishing calendar."], settings: ["Settings", "Configure your social publishing workspace."] };
   const [title, description] = moduleTitles[activeModule];
   app.innerHTML = `<div class="saas-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}">
     <div class="sidebar-rail"><aside class="sidebar" id="sidebar"><div class="sidebar-brand">${brandAsset("lockup", "brand-lockup-image", true)}${brandAsset("mark", "momentum-mark", true)}</div>
-      <nav class="side-nav" aria-label="Primary navigation">${[["overview","Overview"],["planner","Planner"],["studio","Content Studio"],["settings","Settings"]].map(([key,label]) => `<button class="${activeModule === key ? "active" : ""}" data-module="${key}" data-tooltip="${label}" aria-label="${label}">${icon(key, "nav-icon")}<span>${label}</span></button>`).join("")}</nav>
+      <nav class="side-nav" aria-label="Primary navigation">${[["posts","Posts","studio"],["calendar","Calendar","planner"],["settings","Settings","settings"]].map(([key,label,iconName]) => `<button class="${activeModule === key ? "active" : ""}" data-module="${key}" data-tooltip="${label}" aria-label="${label}">${icon(iconName, "nav-icon")}<span>${label}</span></button>`).join("")}</nav>
       <div class="sidebar-foot"><div class="sidebar-profile"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt=""/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>${escapeHtml(state.profile.name)}</strong><small>${escapeHtml(state.profile.role)}</small></div></div><button class="sidebar-toggle" id="sidebarToggle" data-tooltip="${sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}" aria-label="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar">${icon(sidebarCollapsed ? "expand" : "collapse")}</button></div>
     </aside></div>
-    <div class="app-main"><header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">${icon("menu")}</button><div class="page-heading"><h1>${title}</h1><p>${description}</p></div><div class="top-actions"><button class="icon-action" id="notificationButton" aria-label="Open notifications">${icon("bell")}${notifications.length ? `<b>${notifications.length}</b>` : ""}</button><div class="create-wrap"><button class="button primary" id="addTop">＋ New activity <span>⌄</span></button><div class="popover create-menu hidden" id="createMenu"><button data-create="activity"><i>✓</i><span><strong>Plan an Activity</strong><small>Calls, meetings, outreach and business development</small></span></button><button data-create="content"><i>◇</i><span><strong>Plan Content</strong><small>Social, blogs, creatives and video</small></span></button></div></div><div class="profile-wrap"><button class="profile-button" id="profileButton"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt=""/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>${escapeHtml(state.profile.name)}</strong><small>${escapeHtml(state.profile.role)}</small></div><i>⌄</i></button><div class="popover profile-menu hidden" id="profileMenu"><button data-profile-settings>My profile</button><button id="signOut">Sign out</button></div></div></div></header>
+    <div class="app-main"><header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">${icon("menu")}</button><div class="page-heading"><h1>${title}</h1><p>${description}</p></div><div class="top-actions"><button class="icon-action" id="notificationButton" aria-label="Open notifications">${icon("bell")}${notifications.length ? `<b>${notifications.length}</b>` : ""}</button><button class="button primary" id="addTop">✦ Generate posts</button><div class="profile-wrap"><button class="profile-button" id="profileButton"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt=""/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>${escapeHtml(state.profile.name)}</strong><small>${escapeHtml(state.profile.role)}</small></div><i>⌄</i></button><div class="popover profile-menu hidden" id="profileMenu"><button data-profile-settings>My profile</button><button id="signOut">Sign out</button></div></div></div></header>
       <main class="content content-${activeModule}" id="viewRoot"></main>
     </div><div class="mobile-scrim hidden" id="mobileScrim"></div>
     <div class="popover notifications-popover hidden" id="notificationsPopover"><header><strong>Notifications</strong><span>${notifications.length} open</span></header>${notifications.length ? notifications.slice(0, 8).map((item) => `<button data-notification="${item.id}"><i class="${item.type}"></i><span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.help)}</small></span></button>`).join("") : '<p class="empty-copy">You are all caught up.</p>'}</div>
   </div>`;
 
-  if (activeModule === "overview") renderOverview();
-  else if (activeModule === "planner") renderPlanner();
-  else if (activeModule === "studio") renderContentStudio();
+  if (activeModule === "posts") renderContentStudio();
+  else if (activeModule === "calendar") renderPlanner();
   else renderSettings();
   bindShellEvents();
 }
 
 function bindShellEvents() {
-  document.querySelector("#addTop").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#createMenu").classList.toggle("hidden"); document.querySelector("#notificationsPopover").classList.add("hidden"); document.querySelector("#profileMenu").classList.add("hidden"); });
-  document.querySelectorAll("[data-create]").forEach((button) => button.addEventListener("click", () => { document.querySelector("#createMenu").classList.add("hidden"); showActivityForm(null, selectedDate, { mode: button.dataset.create }); }));
+  document.querySelector("#addTop").addEventListener("click", () => showActivityForm());
   document.querySelectorAll("[data-module]").forEach((button) => button.addEventListener("click", () => { activeModule = button.dataset.module; closeMobileSidebar(); render(); }));
   document.querySelector("#sidebarToggle").addEventListener("click", () => { sidebarCollapsed = !sidebarCollapsed; render(); });
   document.querySelector("#mobileMenu").addEventListener("click", () => { document.querySelector("#sidebar").classList.add("mobile-open"); document.querySelector("#mobileScrim").classList.remove("hidden"); });
   document.querySelector("#mobileScrim").addEventListener("click", closeMobileSidebar);
-  document.querySelector("#notificationButton").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#notificationsPopover").classList.toggle("hidden"); document.querySelector("#profileMenu").classList.add("hidden"); document.querySelector("#createMenu").classList.add("hidden"); });
-  document.querySelector("#profileButton").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#profileMenu").classList.toggle("hidden"); document.querySelector("#notificationsPopover").classList.add("hidden"); document.querySelector("#createMenu").classList.add("hidden"); });
+  document.querySelector("#notificationButton").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#notificationsPopover").classList.toggle("hidden"); document.querySelector("#profileMenu").classList.add("hidden"); });
+  document.querySelector("#profileButton").addEventListener("click", (event) => { event.stopPropagation(); document.querySelector("#profileMenu").classList.toggle("hidden"); document.querySelector("#notificationsPopover").classList.add("hidden"); });
   document.querySelector("[data-profile-settings]").addEventListener("click", () => { activeModule = "settings"; settingsSection = "profile"; render(); });
   document.querySelector("#signOut").addEventListener("click", () => { localStorage.removeItem(SESSION_KEY); render(); });
   document.querySelectorAll("[data-notification]").forEach((button) => button.addEventListener("click", () => {
     document.querySelector("#notificationsPopover").classList.add("hidden");
     const activity = state.activities.find((item) => item.id === button.dataset.notification);
-    if (activity?.kind === "content" && activity.contentStatus === "Ready for Review" && activity.contentOutput) showContentReview(activity.id);
-    else if (activity?.kind === "content") showContentStudioDetail(activity.id);
-    else showActivityDetail(activity?.id);
+    if (activity?.kind === "content") showContentStudioDetail(activity.id);
   }));
 }
 
@@ -161,9 +157,7 @@ function closeMobileSidebar() { document.querySelector("#sidebar")?.classList.re
 function notificationItems() {
   const items = [];
   for (const activity of state.activities) {
-    if (state.settings.notificationReviews !== false && activity.kind === "content" && activity.contentStatus === "Ready for Review" && activity.contentOutput) items.push({ id: activity.id, title: activity.title, help: "Content is ready for your review", type: "review" });
-    else if (state.settings.notificationFollowUps !== false && isFollowUpDue(activity)) items.push({ id: activity.id, title: activity.title, help: `Follow-up due ${niceDate(activity.followUpDate)}`, type: "followup" });
-    else if (state.settings.notificationOverdue !== false && activity.date < today() && progress(activity) < 100) items.push({ id: activity.id, title: activity.title, help: `Overdue · planned for ${niceDate(activity.date)}`, type: "overdue" });
+    if (state.settings.notificationReviews !== false && activity.kind === "content" && activity.contentStatus === "Ready for Review" && activity.contentOutput) items.push({ id: activity.id, title: activity.title, help: "Post drafts are ready for review", type: "review" });
     else if (state.settings.notificationPublishing !== false && activity.publicationTargets?.some((target) => target.status === "Approved" || target.status === "Scheduled")) items.push({ id: activity.id, title: activity.title, help: `${activity.publicationTargets.filter((target) => target.status === "Approved" || target.status === "Scheduled").length} publishing update${activity.publicationTargets.length === 1 ? "" : "s"}`, type: "publishing" });
   }
   return items.sort((a, b) => a.type.localeCompare(b.type));
@@ -258,24 +252,21 @@ function renderContentStudio() {
     if (studioFilter !== "All" && activity.contentStatus !== studioFilter) return false;
     return !query || [activity.title, activity.topic, activity.contentFormat, activity.category, ...activity.publicationTargets.map((target) => target.channel)].join(" ").toLowerCase().includes(query);
   });
-  const stages = ["All", "Draft", "In Production", "Ready for Review", "Approved", "Scheduled", "Published"];
+  const stages = ["All", "Ready for Review", "Approved", "Scheduled", "Published"];
   const countFor = (stage) => stage === "All" ? allContent.length : allContent.filter((activity) => activity.contentStatus === stage).length;
-  document.querySelector("#viewRoot").innerHTML = `<section class="studio-intro"><div><span class="eyebrow">Plan → Create → Review → Publish</span><h2>Your content, in one workflow</h2><p>Every item planned in WAVE appears here. AI creation and publishing will activate when their integrations are connected.</p></div><button class="button primary" id="studioPlanContent">＋ Plan content</button></section>
-    <section class="studio-controls"><div class="studio-tabs" role="tablist">${stages.map((stage) => `<button class="${studioFilter === stage ? "active" : ""}" data-studio-filter="${stage}"><span>${stage === "Draft" ? "Planned" : stage === "In Production" ? "In creation" : stage}</span><b>${countFor(stage)}</b></button>`).join("")}</div><label class="studio-search">${icon("studio")}<input id="studioSearch" type="search" placeholder="Search content" value="${escapeHtml(studioSearch)}"/></label></section>
-    <section class="surface studio-list"><header><span>Content</span><span>Publish on</span><span>Destinations</span><span>Status</span><span></span></header><div>${content.length ? content.map((activity) => `<button class="studio-row" data-studio-item="${activity.id}"><span class="studio-content-name"><i>${escapeHtml((activity.contentFormat || "C").charAt(0))}</i><span><strong>${escapeHtml(activity.topic || activity.title)}</strong><small>${escapeHtml(activity.contentFormat || "Content")} · ${escapeHtml(activity.category || "No objective")}${activity.demoContent ? ' · <em class="demo-label">Demo AI</em>' : ""}</small></span></span><span data-label="Publish on"><strong>${niceDate(activity.date, { year: "numeric" })}</strong><small>${activity.time ? escapeHtml(activity.time) : "Time not set"}</small></span><span data-label="Destinations"><span class="studio-channels">${activity.publicationTargets.slice(0, 4).map((target) => `<i title="${escapeHtml(target.channel)}">${escapeHtml(target.channel.charAt(0))}</i>`).join("")}${activity.publicationTargets.length > 4 ? `<b>+${activity.publicationTargets.length - 4}</b>` : ""}</span><small>${activity.publicationTargets.length} selected</small></span><span data-label="Status"><i class="studio-status ${studioStageClass(activity)}">${escapeHtml(studioStageLabel(activity))}</i>${activity.contentStatus === "Draft" && activity.generationStatus === "not_connected" ? "<small>AI connection pending</small>" : ""}</span><span class="studio-row-arrow">›</span></button>`).join("") : emptyBlock("◇", studioSearch || studioFilter !== "All" ? "No matching content" : "No content planned yet", studioSearch || studioFilter !== "All" ? "Try another search or status." : "Plan your first piece of content and it will appear here automatically.")}</div></section>`;
-  document.querySelector("#studioPlanContent").addEventListener("click", () => showActivityForm(null, selectedDate, { mode: "content" }));
+  document.querySelector("#viewRoot").innerHTML = `<section class="studio-intro"><div><span class="eyebrow">Generate → Review → Schedule → Publish</span><h2>Social posts, in one workflow</h2><p>Generate channel-specific drafts, approve each version, and move the post into your publishing calendar.</p></div><button class="button primary" id="studioPlanContent">✦ Generate posts</button></section>
+    <section class="studio-controls"><div class="studio-tabs" role="tablist">${stages.map((stage) => `<button class="${studioFilter === stage ? "active" : ""}" data-studio-filter="${stage}"><span>${stage}</span><b>${countFor(stage)}</b></button>`).join("")}</div><label class="studio-search">${icon("studio")}<input id="studioSearch" type="search" placeholder="Search posts" value="${escapeHtml(studioSearch)}"/></label></section>
+    <section class="surface studio-list"><header><span>Post</span><span>Scheduled for</span><span>Channels</span><span>Status</span><span></span></header><div>${content.length ? content.map((activity) => `<button class="studio-row" data-studio-item="${activity.id}"><span class="studio-content-name"><i>${escapeHtml((activity.topic || "P").charAt(0))}</i><span><strong>${escapeHtml(activity.topic || activity.title)}</strong><small>${activity.publicationTargets.map((target) => escapeHtml(target.channel)).join(" · ")}</small></span></span><span data-label="Scheduled for"><strong>${niceDate(activity.date, { year: "numeric" })}</strong><small>${activity.time ? escapeHtml(activity.time) : "Time not set"}</small></span><span data-label="Channels"><span class="studio-channels">${activity.publicationTargets.map((target) => `<i title="${escapeHtml(target.channel)}">${escapeHtml(target.channel.charAt(0))}</i>`).join("")}</span><small>${activity.publicationTargets.length} selected</small></span><span data-label="Status"><i class="studio-status ${studioStageClass(activity)}">${escapeHtml(studioStageLabel(activity))}</i></span><span class="studio-row-arrow">›</span></button>`).join("") : emptyBlock("◇", studioSearch || studioFilter !== "All" ? "No matching posts" : "No posts yet", studioSearch || studioFilter !== "All" ? "Try another search or status." : "Generate your first channel-ready social post.")}</div></section>`;
+  document.querySelector("#studioPlanContent").addEventListener("click", () => showActivityForm());
   document.querySelectorAll("[data-studio-filter]").forEach((button) => button.addEventListener("click", () => { studioFilter = button.dataset.studioFilter; renderContentStudio(); saveUiPreferences(); }));
   document.querySelector("#studioSearch").addEventListener("input", (event) => { studioSearch = event.target.value; renderContentStudio(); document.querySelector("#studioSearch")?.focus(); saveUiPreferences(); });
   document.querySelectorAll("[data-studio-item]").forEach((button) => button.addEventListener("click", () => showContentStudioDetail(button.dataset.studioItem)));
 }
 
 function renderPlanner() {
-  document.querySelector("#viewRoot").innerHTML = `<section class="module-toolbar planner-toolbar"><div class="view-switch"><button class="${viewMode === "week" ? "active" : ""}" data-view="week">Weekly Planner</button><button class="${viewMode === "month" ? "active" : ""}" data-view="month">Monthly Calendar</button></div><div class="planner-filters">${["All","Marketing","Business Development"].map((filter) => `<button class="${plannerFilter === filter ? "active" : ""}" data-planner-filter="${filter}">${filter}</button>`).join("")}</div><div class="filters"><label>Owner<select id="ownerFilter">${optionList(state.team, ownerFilter, true)}</select></label><label>Status<select id="statusFilter">${optionList(STATUSES, statusFilter, true)}</select></label></div></section><div id="plannerRoot"></div>`;
-  document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { viewMode = button.dataset.view; render(); }));
-  document.querySelectorAll("[data-planner-filter]").forEach((button) => button.addEventListener("click", () => { plannerFilter = button.dataset.plannerFilter; render(); }));
-  document.querySelector("#ownerFilter")?.addEventListener("change", (event) => { ownerFilter = event.target.value; render(); });
-  document.querySelector("#statusFilter")?.addEventListener("change", (event) => { statusFilter = event.target.value; render(); });
-  if (viewMode === "month") renderMonthView(); else renderWeekView();
+  document.querySelector("#viewRoot").innerHTML = `<div id="plannerRoot"></div>`;
+  viewMode = "month";
+  renderMonthView();
 }
 
 function renderActivities() {
@@ -287,7 +278,7 @@ function renderActivities() {
 }
 
 function renderSettings() {
-  const sections = [["profile","My Profile","◉"],["team","Team Members","♙"],["templates","Verticals & Templates","▦"],["preferences","Preferences","◫"],["notifications","Notifications","♢"],["integrations","Integrations","⌁"],["data","Data Management","↕"]];
+  const sections = [["profile","My Profile","◉"],["templates","Post Defaults","▦"],["notifications","Notifications","♢"],["integrations","Integrations","⌁"],["data","Data Management","↕"]];
   document.querySelector("#viewRoot").innerHTML = `<div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections">${sections.map(([key,label,glyph]) => `<button class="${settingsSection === key ? "active" : ""}" data-settings-section="${key}"><i>${glyph}</i><span>${label}</span></button>`).join("")}</nav><section class="settings-content" id="settingsContent">${settingsSectionContent()}</section></div>`;
   document.querySelectorAll("[data-settings-section]").forEach((button) => button.addEventListener("click", () => { settingsSection = button.dataset.settingsSection; saveUiPreferences(); renderSettings(); }));
   bindSettingsEvents();
@@ -298,22 +289,15 @@ function settingsSectionContent() {
   const heading = (title, copy) => `<header class="settings-page-head"><div><h2>${title}</h2><p>${copy}</p></div></header>`;
   if (settingsSection === "profile") return `${heading("My Profile", "Your identity across assignments, reviews and workspace activity.")}<section class="surface settings-panel"><form class="settings-form profile-settings-form" id="profileForm"><div class="profile-photo-field span-2"><span>${state.profile.avatar ? `<img src="${escapeHtml(state.profile.avatar)}" alt="Profile"/>` : escapeHtml(initials(state.profile.name))}</span><div><strong>Profile picture</strong><small>JPG or PNG, stored in this browser.</small><label class="button compact">Choose photo<input id="profileAvatar" type="file" accept="image/png,image/jpeg,image/webp"/></label>${state.profile.avatar ? '<button class="text-button" id="removeAvatar" type="button">Remove</button>' : ""}</div></div><label class="field">Name<input id="profileName" required value="${escapeHtml(state.profile.name)}"/></label><label class="field">Work email<input id="profileEmail" type="email" value="${escapeHtml(state.profile.email)}"/></label><label class="field span-2">Designation<input id="profileRole" value="${escapeHtml(state.profile.role)}"/></label><div class="form-actions span-2"><button class="button primary">Save profile</button></div></form></section>`;
   if (settingsSection === "team") return `${heading("Team Members", "Manage the people who can own activities and content.")}<section class="surface settings-panel"><div class="member-table"><header><span>Member</span><span>Designation</span><span>Date added</span><span>Status</span><span></span></header>${state.team.map((member) => { const detail = state.memberDetails?.[member] || {}; return `<div><span class="member-name"><i class="avatar-mini">${escapeHtml(initials(member))}</i><strong>${escapeHtml(member)}</strong></span><span>${escapeHtml(member === state.profile.name ? state.profile.role : detail.designation || "Team member")}</span><span>${niceDate((detail.dateAdded || new Date().toISOString()).slice(0,10), {year:"numeric"})}</span><span><i class="member-status">${escapeHtml(detail.status || "Active")}</i></span><span>${member !== state.profile.name ? `<button class="icon-danger" data-remove-team="${escapeHtml(member)}" aria-label="Remove ${escapeHtml(member)}">×</button>` : '<span class="you-tag">You</span>'}</span></div>`; }).join("")}</div><form class="inline-add member-add" id="teamForm"><input id="newTeamMember" required placeholder="Full name"/><input id="newTeamDesignation" placeholder="Designation"/><button class="button">Add member</button></form></section>`;
-  if (settingsSection === "templates") {
-    const tabs = [["verticals","Business Development Verticals"],["activity","Activity Templates"],["content","Content Templates"]];
-    let body = "";
-    if (settingsTemplateTab === "verticals") body = `<div class="template-grid">${state.verticals.map((vertical) => `<div><span><strong>${escapeHtml(vertical)}</strong><small>Business development vertical</small></span>${!Object.hasOwn(VERTICAL_TEMPLATES, vertical) ? `<button class="icon-danger" data-remove-vertical="${escapeHtml(vertical)}">×</button>` : ""}</div>`).join("")}</div><form class="inline-add" id="verticalForm"><input id="newVertical" required placeholder="Add a custom vertical"/><button class="button">Add vertical</button></form>`;
-    if (settingsTemplateTab === "activity") body = `<div class="template-grid">${Object.entries(state.activityTemplates).map(([type,items]) => `<div><span><strong>${escapeHtml(type)}</strong><small>${items.length} default checklist steps</small></span><button class="button compact" data-edit-activity-template="${escapeHtml(type)}">Edit checklist</button></div>`).join("")}</div>`;
-    if (settingsTemplateTab === "content") body = `<div class="template-settings-section"><div class="section-title"><h3>Content objectives</h3><span>Used when planning content and recommending production formats.</span></div><div class="objective-list">${state.contentObjectives.map((objective) => `<span>${escapeHtml(objective)}<button data-remove-objective="${escapeHtml(objective)}" aria-label="Remove ${escapeHtml(objective)}">×</button></span>`).join("")}</div><form class="inline-add" id="objectiveForm"><input id="newObjective" required placeholder="Add a content objective"/><button class="button">Add objective</button></form></div><div class="template-settings-section"><div class="section-title"><h3>Formats & production checklists</h3><span>WAVE recommends these automatically; every plan can override them.</span></div><div class="template-grid">${Object.entries(state.contentTemplates).map(([format,items]) => `<div><span><strong>${escapeHtml(format)}</strong><small>${items.length} production steps</small></span><button class="button compact" data-edit-content-template="${escapeHtml(format)}">Edit checklist</button></div>`).join("")}</div></div>`;
-    return `${heading("Verticals & Templates", "Customize planning defaults without changing existing records.")}<section class="surface settings-panel"><div class="settings-tabs">${tabs.map(([key,label]) => `<button class="${settingsTemplateTab === key ? "active" : ""}" data-template-tab="${key}">${label}</button>`).join("")}</div>${body}</section>`;
-  }
+  if (settingsSection === "templates") return `${heading("Post Defaults", "Customize optional objectives and reusable post formats.")}<section class="surface settings-panel"><div class="template-settings-section"><div class="section-title"><h3>Post objectives</h3><span>Available inside Advanced options.</span></div><div class="objective-list">${state.contentObjectives.map((objective) => `<span>${escapeHtml(objective)}<button data-remove-objective="${escapeHtml(objective)}" aria-label="Remove ${escapeHtml(objective)}">×</button></span>`).join("")}</div><form class="inline-add" id="objectiveForm"><input id="newObjective" required placeholder="Add a post objective"/><button class="button">Add objective</button></form></div><div class="template-settings-section"><div class="section-title"><h3>Post formats</h3><span>Optional format defaults for generated drafts.</span></div><div class="template-grid">${Object.entries(state.contentTemplates).map(([format,items]) => `<div><span><strong>${escapeHtml(format)}</strong><small>${items.length} default production steps</small></span><button class="button compact" data-edit-content-template="${escapeHtml(format)}">Edit</button></div>`).join("")}</div></div></section>`;
   if (settingsSection === "preferences") return `${heading("Preferences", "Set the rules WAVE uses when planning and rescheduling work.")}<section class="surface settings-panel settings-stack"><div><h3>Working days</h3><p>Automatic rescheduling only uses enabled days.</p><div class="day-toggles">${workingDays.map(([value,label]) => `<label><input type="checkbox" data-working-day value="${value}" ${state.settings.workingDays.includes(value) ? "checked" : ""}/><span>${label}</span></label>`).join("")}</div></div><div><h3>Holidays</h3><div class="holiday-list">${state.settings.holidays.length ? state.settings.holidays.map((date) => `<span>${niceDate(date,{year:"numeric"})}<button data-remove-holiday="${date}">×</button></span>`).join("") : '<p class="empty-copy">No holidays added.</p>'}</div><form class="inline-add" id="holidayForm"><input id="holidayDate" type="date" required/><button class="button">Add holiday</button></form></div><div class="preference-grid"><label class="field">Default planner view<select id="defaultPlannerView"><option value="week" ${state.settings.defaultPlannerView !== "month" ? "selected" : ""}>Weekly Planner</option><option value="month" ${state.settings.defaultPlannerView === "month" ? "selected" : ""}>Monthly Calendar</option></select></label><label class="field">Timezone<select id="timezone"><option>Asia/Kolkata</option><option>UTC</option><option>Europe/London</option><option>America/New_York</option></select></label></div><label class="settings-toggle"><span><strong>Automatic rescheduling</strong><small>Carry unfinished flexible activities to the next working day.</small></span><input id="autoReschedule" type="checkbox" ${state.settings.autoReschedule !== false ? "checked" : ""}/><i></i></label></section>`;
-  if (settingsSection === "notifications") return `${heading("Notifications", "Choose which updates should appear in WAVE.")}<section class="surface settings-panel settings-stack"><label class="settings-toggle"><span><strong>Daily briefing</strong><small>Show an independent planning popup at the selected time.</small></span><input id="reminderEnabled" type="checkbox" ${state.settings.reminderEnabled ? "checked" : ""}/><i></i></label><label class="field notification-time">Daily briefing time<input id="reminderTime" type="time" value="${state.settings.reminderTime}"/></label>${[["notificationFollowUps","Follow-up reminders","Activities with a follow-up due."],["notificationOverdue","Overdue activities","Incomplete work past its planned date."],["notificationReviews","Pending reviews","Content waiting in the review stage."],["notificationPublishing","Publishing updates","Approved or scheduled channel updates."]].map(([key,title,copy]) => `<label class="settings-toggle"><span><strong>${title}</strong><small>${copy}</small></span><input data-notification-setting="${key}" type="checkbox" ${state.settings[key] !== false ? "checked" : ""}/><i></i></label>`).join("")}</section>`;
-  if (settingsSection === "integrations") return `${heading("Integrations", "Connection surfaces are prepared for future product integrations.")}<div class="integration-grid">${[["Google Calendar","Two-way event and activity sync","G"],["Social platforms","Publishing and performance updates","#"],["Website CMS","Blog drafts and website publishing","W"],["Cloud storage","Shared files and creative assets","☁"],["AI tools","Assisted briefs, drafts and summaries","✦"],["Automation connectors","Triggers and cross-app workflows","⌁"]].map(([name,copy,glyph]) => `<article class="surface integration-card"><i>${glyph}</i><div><h3>${name}</h3><p>${copy}</p></div><span>Planned</span></article>`).join("")}</div><p class="integration-note">No connection is active. WAVE will only show connected services after real authorization and verification are implemented.</p>`;
-  return `${heading("Data Management", "Protect, restore, or replace the local workspace plan.")}<section class="surface settings-panel data-settings"><div class="data-facts"><span><strong>${state.activities.length}</strong> activities</span><span><strong>${state.recurrences.length}</strong> recurring schedules</span><span><strong>${state.team.length}</strong> team members</span></div><div class="data-row"><div><h3>Backup & restore</h3><p>Download a portable workspace copy or restore a previous WAVE backup.</p></div><button class="button primary" id="openDataTools">Open backup tools</button></div><div class="data-row"><div><h3>Demo workspace</h3><p>Replace activities with a realistic sample plan. Profile and preferences are preserved.</p></div><button class="button" id="loadDemoData">Load demo data</button></div></section>`;
+  if (settingsSection === "notifications") return `${heading("Notifications", "Choose which social publishing updates should appear in WAVE.")}<section class="surface settings-panel settings-stack">${[["notificationReviews","Draft reviews","Generated channel drafts waiting for approval."],["notificationPublishing","Publishing updates","Approved, scheduled, or published post updates."]].map(([key,title,copy]) => `<label class="settings-toggle"><span><strong>${title}</strong><small>${copy}</small></span><input data-notification-setting="${key}" type="checkbox" ${state.settings[key] !== false ? "checked" : ""}/><i></i></label>`).join("")}</section>`;
+  if (settingsSection === "integrations") return `${heading("Integrations", "Connect generation and publishing providers when they are ready.")}<div class="integration-grid">${[["LinkedIn","Publishing and status updates","in"],["Instagram","Publishing and media delivery","◎"],["Facebook","Publishing and page delivery","f"],["X","Publishing and status updates","X"],["AI generation","Channel-specific post drafts","✦"],["Cloud storage","Shared references and creative assets","☁"]].map(([name,copy,glyph]) => `<article class="surface integration-card"><i>${glyph}</i><div><h3>${name}</h3><p>${copy}</p></div><span>Planned</span></article>`).join("")}</div><p class="integration-note">No external publishing connection is active. WAVE records workflow status without claiming a post was sent.</p>`;
+  return `${heading("Data Management", "Protect, restore, or replace your local social publishing workspace.")}<section class="surface settings-panel data-settings"><div class="data-facts"><span><strong>${state.activities.length}</strong> posts</span><span><strong>${state.activities.reduce((sum, post) => sum + post.publicationTargets.length, 0)}</strong> channel drafts</span><span><strong>${state.attachments?.length || state.activities.reduce((sum, post) => sum + post.attachments.length, 0)}</strong> references</span></div><div class="data-row"><div><h3>Backup & restore</h3><p>Download a portable workspace copy or restore a previous WAVE backup.</p></div><button class="button primary" id="openDataTools">Open backup tools</button></div><div class="data-row"><div><h3>Demo workspace</h3><p>Replace posts with a focused social publishing example. Profile settings are preserved.</p></div><button class="button" id="loadDemoData">Load demo data</button></div></section>`;
 }
 
 function bindSettingsEvents() {
-  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const previous = state.profile.name; state.profile = { ...state.profile, name: document.querySelector("#profileName").value.trim() || DEFAULT_OWNER, email: document.querySelector("#profileEmail").value.trim(), role: document.querySelector("#profileRole").value.trim() || "Business Development" }; if (!state.team.includes(state.profile.name)) state.team.push(state.profile.name); if (previous !== state.profile.name) state.team = state.team.filter((name) => name !== previous || state.activities.some((activity) => activity.owner === previous)); save(); render(); });
+  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const previous = state.profile.name; state.profile = { ...state.profile, name: document.querySelector("#profileName").value.trim() || DEFAULT_OWNER, email: document.querySelector("#profileEmail").value.trim(), role: document.querySelector("#profileRole").value.trim() || "Social Media Manager" }; if (!state.team.includes(state.profile.name)) state.team.push(state.profile.name); if (previous !== state.profile.name) state.team = state.team.filter((name) => name !== previous || state.activities.some((activity) => activity.owner === previous)); save(); render(); });
   document.querySelector("#profileAvatar")?.addEventListener("change", async (event) => { const file = event.target.files[0]; if (!file || file.size > 1_500_000) return file && window.alert("Profile pictures must be smaller than 1.5 MB."); state.profile.avatar = (await readFile(file)).data; save(); render(); });
   document.querySelector("#removeAvatar")?.addEventListener("click", () => { state.profile.avatar = ""; save(); render(); });
   document.querySelector("#teamForm")?.addEventListener("submit", (event) => { event.preventDefault(); const value = document.querySelector("#newTeamMember").value.trim(); if (value && !state.team.includes(value)) { state.team.push(value); state.memberDetails[value] = { designation: document.querySelector("#newTeamDesignation").value.trim(), dateAdded: new Date().toISOString(), status: "Active" }; } save(); renderSettings(); });
@@ -336,8 +320,8 @@ function bindSettingsEvents() {
   document.querySelector("#autoReschedule")?.addEventListener("change", (event) => { state.settings.autoReschedule = event.target.checked; save(); });
   document.querySelectorAll("[data-notification-setting]").forEach((input) => input.addEventListener("change", () => { state.settings[input.dataset.notificationSetting] = input.checked; save(); }));
   document.querySelector("#loadDemoData")?.addEventListener("click", () => {
-    if (!window.confirm("Replace the current activity plan with the WAVE demo workspace? Download a backup first if you need the current activities.")) return;
-    loadDemoData(); ownerFilter = "All"; verticalFilter = "All"; statusFilter = "All"; plannerFilter = "All"; activitySearch = ""; selectedDate = today(); monthStart = firstOfMonth(); weekStart = startOfWeek(); activeModule = "overview"; render();
+    if (!window.confirm("Replace the current posts with the WAVE social demo? Download a backup first if you need the current data.")) return;
+    loadDemoData(); selectedDate = today(); monthStart = firstOfMonth(); activeModule = "posts"; render();
   });
   document.querySelector("#openDataTools")?.addEventListener("click", showDataTools);
 }
@@ -349,15 +333,13 @@ function showTemplateEditor(template, kind = "vertical") {
   overlay.querySelector("#templateForm").addEventListener("submit", (event) => { event.preventDefault(); collection[template] = overlay.querySelector("#templateSteps").value.split("\n").map((item) => item.trim()).filter(Boolean); save(); closeModal(); render(); });
 }
 
-function plannerActivities() {
-  return filteredActivities().filter((activity) => plannerFilter === "All" || (plannerFilter === "Marketing" ? activity.vertical === "Marketing" : activity.vertical !== "Marketing"));
-}
+function plannerActivities() { return state.activities.filter((activity) => activity.kind === "content"); }
 
 function renderMonthView() {
   const root = document.querySelector("#plannerRoot");
   root.innerHTML = `<div class="workspace">
-    <section class="panel calendar-panel"><div class="panel-inner"><div class="panel-header"><div><div class="section-kicker">Monthly execution calendar</div><h2>${monthTitle(monthStart)}</h2><div class="small">${niceDate(monthStart)} – ${niceDate(lastOfMonth(monthStart), { year: "numeric" })}</div></div><div class="period-actions"><button class="button icon-button" id="previousPeriod">‹</button><button class="button today-button" id="currentPeriod">This month</button><button class="button icon-button" id="nextPeriod">›</button></div></div><div class="calendar-grid" id="calendar"></div><div class="legend"><span><i class="legend-mark scheduled"></i> Scheduled</span><span><i class="legend-mark progress"></i> In progress</span><span><i class="legend-mark completed"></i> Completed</span><span><i class="legend-mark carried"></i> Carried forward</span><span><i class="legend-mark recurring"></i> Recurring</span></div></div></section>
-    <section class="panel day-panel"><div class="panel-inner"><div class="panel-header day-header"><div><div class="eyebrow" id="selectedWeekday"></div><div class="date-heading" id="selectedDate"></div><div class="small" id="activityCount"></div></div><button class="button compact" id="addDay">＋ Add</button></div><div class="day-progress" id="dayProgress"></div><div class="activity-list" id="activityList"></div></div></section>
+    <section class="panel calendar-panel"><div class="panel-inner"><div class="panel-header"><div><div class="section-kicker">Social publishing calendar</div><h2>${monthTitle(monthStart)}</h2><div class="small">${niceDate(monthStart)} – ${niceDate(lastOfMonth(monthStart), { year: "numeric" })}</div></div><div class="period-actions"><button class="button icon-button" id="previousPeriod">‹</button><button class="button today-button" id="currentPeriod">This month</button><button class="button icon-button" id="nextPeriod">›</button></div></div><div class="calendar-grid" id="calendar"></div><div class="legend"><span><i class="legend-mark progress"></i> Ready for review</span><span><i class="legend-mark scheduled"></i> Scheduled</span><span><i class="legend-mark completed"></i> Published</span></div></div></section>
+    <section class="panel day-panel"><div class="panel-inner"><div class="panel-header day-header"><div><div class="eyebrow" id="selectedWeekday"></div><div class="date-heading" id="selectedDate"></div><div class="small" id="activityCount"></div></div><button class="button compact" id="addDay">✦ Generate</button></div><div class="activity-list" id="activityList"></div></div></section>
   </div>`;
   renderCalendarGrid();
   renderSelectedDay();
@@ -376,12 +358,9 @@ function renderCalendarGrid() {
   for (let index = 0; index < daysInMonth(monthStart); index += 1) {
     const date = shiftDate(monthStart, index);
     const dayItems = activities.filter((activity) => activity.date === date);
-    const completed = dayItems.filter((activity) => progress(activity) === 100).length;
-    const average = dayItems.length ? Math.round(dayItems.reduce((sum, activity) => sum + progress(activity), 0) / dayItems.length) : 0;
-    const high = dayItems.some((activity) => activity.priority === "High" && progress(activity) < 100);
-    const carried = dayItems.some(isCarried);
-    const recurring = dayItems.some((activity) => activity.recurrenceId);
-    html += `<button class="day ${selectedDate === date ? "selected" : ""} ${today() === date ? "today" : ""} ${carried ? "has-carried" : ""}" data-date="${date}"><span class="day-top"><span class="day-number">${parseDate(date).getDate()}</span>${high ? '<i class="priority-pin"></i>' : ""}${recurring ? '<i class="recurring-pin">↻</i>' : ""}</span>${dayItems.length ? `<span class="day-count"><b>${dayItems.length}</b> ${dayItems.length === 1 ? "activity" : "activities"}</span><span class="mini-progress"><i style="width:${average}%"></i></span><span class="day-summary">${completed}/${dayItems.length} done · ${average}%</span>` : '<span class="day-empty">Open</span>'}</button>`;
+    const published = dayItems.filter((activity) => activity.contentStatus === "Published").length;
+    const scheduled = dayItems.filter((activity) => activity.contentStatus === "Scheduled").length;
+    html += `<button class="day ${selectedDate === date ? "selected" : ""} ${today() === date ? "today" : ""}" data-date="${date}"><span class="day-top"><span class="day-number">${parseDate(date).getDate()}</span></span>${dayItems.length ? `<span class="day-count"><b>${dayItems.length}</b> ${dayItems.length === 1 ? "post" : "posts"}</span><span class="mini-progress"><i style="width:${dayItems.length ? Math.round((published / dayItems.length) * 100) : 0}%"></i></span><span class="day-summary">${scheduled} scheduled · ${published} published</span>` : '<span class="day-empty">Open</span>'}</button>`;
   }
   const calendar = document.querySelector("#calendar");
   calendar.innerHTML = html;
@@ -389,20 +368,17 @@ function renderCalendarGrid() {
 }
 
 function activityCard(activity) {
-  const value = progress(activity);
-  return `<button class="activity-card ${value === 100 ? "is-complete" : ""}" data-activity="${activity.id}"><span class="activity-accent ${priorityClass(activity.priority)}"></span><span class="activity-content"><span class="activity-top"><strong class="activity-title">${escapeHtml(activity.title)}</strong><span class="status-pill ${statusClass(activity)}">${statusOf(activity)}</span></span><span class="activity-meta"><span>${escapeHtml(activity.vertical)}</span>${activity.platform ? `<span>· ${escapeHtml(activity.platform)}</span>` : ""}<span class="owner-avatar">${escapeHtml(activity.owner.charAt(0).toUpperCase())}</span><span>${escapeHtml(activity.owner)}</span>${activity.recurrenceId ? '<span class="recurrence-tag">↻ Recurring</span>' : ""}${isCarried(activity) ? '<span class="carried-tag">↗ Carried</span>' : ""}${isFollowUpDue(activity) ? '<span class="followup-tag">Follow-up due</span>' : ""}</span><span class="progress-row"><span class="progress-track"><i class="progress-fill" style="width:${value}%"></i></span><span class="progress-value">${value}%</span><span class="card-arrow">›</span></span></span></button>`;
+  return `<button class="activity-card" data-activity="${activity.id}"><span class="activity-accent medium"></span><span class="activity-content"><span class="activity-top"><strong class="activity-title">${escapeHtml(activity.topic || activity.title)}</strong><span class="studio-status ${studioStageClass(activity)}">${escapeHtml(activity.contentStatus)}</span></span><span class="activity-meta"><span>${activity.publicationTargets.map((target) => escapeHtml(target.channel)).join(" · ")}</span>${activity.time ? `<span>· ${escapeHtml(activity.time)}</span>` : ""}</span><span class="progress-row"><span>${activity.publicationTargets.length} channel${activity.publicationTargets.length === 1 ? "" : "s"}</span><span class="card-arrow">›</span></span></span></button>`;
 }
 
 function renderSelectedDay() {
-  const activities = plannerActivities().filter((activity) => activity.date === selectedDate).sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority));
+  const activities = plannerActivities().filter((activity) => activity.date === selectedDate).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
   document.querySelector("#selectedWeekday").textContent = selectedDate === today() ? "Today" : weekDay(selectedDate);
   document.querySelector("#selectedDate").textContent = niceDate(selectedDate, { year: "numeric" });
-  document.querySelector("#activityCount").textContent = `${activities.length} ${activities.length === 1 ? "activity" : "activities"}`;
-  const average = activities.length ? Math.round(activities.reduce((sum, activity) => sum + progress(activity), 0) / activities.length) : 0;
-  document.querySelector("#dayProgress").innerHTML = activities.length ? `<div><span>Day progress</span><strong>${average}%</strong></div><div class="progress-track"><i class="progress-fill" style="width:${average}%"></i></div>` : "";
+  document.querySelector("#activityCount").textContent = `${activities.length} ${activities.length === 1 ? "post" : "posts"}`;
   const list = document.querySelector("#activityList");
-  list.innerHTML = activities.length ? activities.map(activityCard).join("") : `<div class="empty-state"><div class="empty-icon">＋</div><strong>Clear runway</strong><span>Nothing planned for this day.</span><button class="text-button" id="emptyAdd">Add an activity</button></div>`;
-  list.querySelectorAll("[data-activity]").forEach((button) => button.addEventListener("click", () => showActivityDetail(button.dataset.activity)));
+  list.innerHTML = activities.length ? activities.map(activityCard).join("") : `<div class="empty-state"><div class="empty-icon">✦</div><strong>No posts scheduled</strong><span>Generate a post for this day.</span><button class="text-button" id="emptyAdd">Generate posts</button></div>`;
+  list.querySelectorAll("[data-activity]").forEach((button) => button.addEventListener("click", () => showContentStudioDetail(button.dataset.activity)));
   document.querySelector("#emptyAdd")?.addEventListener("click", () => showActivityForm(null, selectedDate));
 }
 
@@ -504,23 +480,33 @@ function publishingTargetMarkup(activity) {
 function showContentStudioDetail(id) {
   const activity = state.activities.find((item) => item.id === id && item.kind === "content");
   if (!activity) return;
-  const canReview = activity.contentStatus === "Ready for Review" && Boolean(activity.contentOutput);
-  const integrationMessage = activity.demoContent
-    ? `<div class="integration-state demo"><i>✦</i><span><strong>Demo AI output</strong><small>This sample is for interface review only. No AI provider or publishing account is connected.</small></span></div>`
-    : activity.contentStatus === "Draft" && activity.generationStatus === "not_connected"
-    ? `<div class="integration-state"><i>◇</i><span><strong>Ready for AI creation</strong><small>The brief is complete. AI generation will start automatically once the integration is connected.</small></span></div>`
-    : activity.contentStatus === "Approved" ? `<div class="integration-state approved"><i>✓</i><span><strong>Approved and ready to schedule</strong><small>Each selected destination is prepared for the publishing integration.</small></span></div>` : "";
-  openModal(`<aside class="activity-drawer content-studio-drawer" role="dialog" aria-modal="true"><header class="drawer-head"><div><div class="eyebrow">${escapeHtml(activity.contentFormat || "Content")}</div><h2>${escapeHtml(activity.topic || activity.title)}</h2></div><button class="close-button" data-close>×</button></header><div class="drawer-badges"><span class="studio-status ${studioStageClass(activity)}">${escapeHtml(studioStageLabel(activity))}</span><span class="content-date">${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</span></div>${integrationMessage}
-    <section class="content-brief"><header><h3>Content brief</h3><button class="text-button" id="editContentPlan">Edit plan</button></header><div><span>Objective</span><strong>${escapeHtml(activity.category || "Not set")}</strong></div><div><span>Publishing date</span><strong>${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</strong></div>${activity.additionalDetails ? `<p>${escapeHtml(activity.additionalDetails).replace(/\n/g, "<br>")}</p>` : ""}</section>
-    <section class="studio-drawer-section"><header><h3>Content output</h3>${activity.contentOutput?.generatedAt ? `<small>Generated ${niceDate(activity.contentOutput.generatedAt.slice(0, 10), { year: "numeric" })} · Revision ${activity.contentOutput.revision}</small>` : ""}</header>${contentOutputMarkup(activity)}</section>
-    ${activity.reviewNotes ? `<div class="review-note"><strong>Latest change request</strong><p>${escapeHtml(activity.reviewNotes)}</p></div>` : ""}
-    <section class="studio-drawer-section"><header><h3>Publishing destinations</h3><small>Status is tracked per account</small></header><div class="publishing-targets">${publishingTargetMarkup(activity)}</div></section>
+  const variants = activity.publicationTargets.map((target) => ({ target, variant: activity.contentOutput?.platformCopy?.find((item) => item.channel === target.channel) || { channel: target.channel, text: "" } }));
+  const allApproved = activity.publicationTargets.length > 0 && activity.publicationTargets.every((target) => ["Approved", "Scheduled", "Published"].includes(target.status));
+  const draftCards = variants.map(({ target, variant }) => `<article class="channel-draft-card" data-draft-card="${escapeHtml(target.channel)}"><header><span><i>${escapeHtml(target.channel.charAt(0))}</i><strong>${escapeHtml(target.channel)}</strong></span><b class="studio-status ${target.status.toLowerCase().replaceAll(" ", "-")}">${escapeHtml(target.status)}</b></header><p data-draft-copy>${escapeHtml(variant.text).replace(/\n/g, "<br>")}</p><textarea class="hidden" data-draft-editor rows="8">${escapeHtml(variant.text)}</textarea><footer><button class="button compact" data-edit-draft="${escapeHtml(target.channel)}">Edit</button>${target.status === "Ready for Review" ? `<button class="button compact primary" data-approve-draft="${escapeHtml(target.channel)}">Approve</button>` : '<span class="draft-approved">✓ Approved</span>'}</footer></article>`).join("");
+  openModal(`<aside class="activity-drawer content-studio-drawer" role="dialog" aria-modal="true"><header class="drawer-head"><div><div class="eyebrow">Social post</div><h2>${escapeHtml(activity.topic || activity.title)}</h2></div><button class="close-button" data-close>×</button></header><div class="drawer-badges"><span class="studio-status ${studioStageClass(activity)}">${escapeHtml(activity.contentStatus)}</span><span class="content-date">${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</span></div>
+    <section class="content-brief"><header><h3>Post details</h3><button class="text-button" id="editContentPlan">Edit & regenerate</button></header><div><span>Channels</span><strong>${activity.publicationTargets.map((target) => escapeHtml(target.channel)).join(" · ")}</strong></div><div><span>Schedule</span><strong>${niceDate(activity.date, { year: "numeric" })}${activity.time ? ` · ${escapeHtml(activity.time)}` : ""}</strong></div>${activity.additionalDetails ? `<p>${escapeHtml(activity.additionalDetails).replace(/\n/g, "<br>")}</p>` : ""}</section>
+    <section class="studio-drawer-section"><header><h3>Channel drafts</h3><small>${activity.contentOutput?.generatedAt ? `Revision ${activity.contentOutput.revision}` : "Generate drafts to begin"}</small></header><div class="channel-draft-list">${draftCards || '<p class="empty-copy">No channel drafts available.</p>'}</div></section>
     ${(activity.resources || activity.attachments.length) ? `<section class="studio-drawer-section"><header><h3>References</h3></header>${resourceLinks(activity.resources)}${attachmentList(activity.attachments)}</section>` : ""}
-    <div class="drawer-actions"><button class="button" id="editContentPlanBottom">Edit plan</button>${canReview ? '<button class="button primary" id="reviewStudioContent">Review content</button>' : ""}<button class="button ${canReview ? "" : "primary"}" data-close>Done</button></div></aside>`, true);
-  const edit = () => showActivityForm(id);
+    <div class="drawer-actions"><button class="button ghost-danger" id="deletePost">Delete</button><button class="button" id="editContentPlanBottom">Edit & regenerate</button>${allApproved && activity.contentStatus !== "Scheduled" && activity.contentStatus !== "Published" ? '<button class="button primary" id="schedulePost">Schedule</button>' : ""}${activity.contentStatus === "Scheduled" ? '<button class="button primary" id="publishPost">Mark published</button>' : ""}<button class="button" data-close>Done</button></div></aside>`, true);
+  const edit = () => showActivityForm(id, activity.date);
   overlay.querySelector("#editContentPlan").addEventListener("click", edit);
   overlay.querySelector("#editContentPlanBottom").addEventListener("click", edit);
-  overlay.querySelector("#reviewStudioContent")?.addEventListener("click", () => showContentReview(id));
+  overlay.querySelectorAll("[data-edit-draft]").forEach((button) => button.addEventListener("click", () => {
+    const card = button.closest("[data-draft-card]"); const editor = card.querySelector("[data-draft-editor]"); const copy = card.querySelector("[data-draft-copy]");
+    if (!editor.classList.contains("hidden")) {
+      const variant = activity.contentOutput.platformCopy.find((item) => item.channel === button.dataset.editDraft); variant.text = editor.value.trim();
+      const target = activity.publicationTargets.find((item) => item.channel === button.dataset.editDraft); target.status = "Ready for Review"; activity.contentStatus = "Ready for Review"; activity.updatedAt = new Date().toISOString(); save(); showContentStudioDetail(id); return;
+    }
+    editor.classList.remove("hidden"); copy.classList.add("hidden"); button.textContent = "Save changes"; editor.focus();
+  }));
+  overlay.querySelectorAll("[data-approve-draft]").forEach((button) => button.addEventListener("click", () => {
+    const target = activity.publicationTargets.find((item) => item.channel === button.dataset.approveDraft); target.status = "Approved";
+    if (activity.publicationTargets.every((item) => ["Approved", "Scheduled", "Published"].includes(item.status))) activity.contentStatus = "Approved";
+    activity.updatedAt = new Date().toISOString(); save(); render(); showContentStudioDetail(id);
+  }));
+  overlay.querySelector("#schedulePost")?.addEventListener("click", () => { setContentStage(activity, "Scheduled"); render(); showContentStudioDetail(id); });
+  overlay.querySelector("#publishPost")?.addEventListener("click", () => { setContentStage(activity, "Published"); render(); showContentStudioDetail(id); });
+  overlay.querySelector("#deletePost").addEventListener("click", () => { if (!window.confirm("Delete this post?")) return; deleteActivity(id); closeModal(); render(); });
 }
 
 function showContentReview(id) {
@@ -606,8 +592,8 @@ function downloadBackup() {
 }
 
 function showDataTools() {
-  openModal(`<article class="modal data-modal" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">Data safety</div><h2>Backup & restore</h2><p class="modal-description">Keep a portable copy of the full WAVE plan, including recurring schedules and local attachments.</p></div><button class="close-button" data-close>×</button></header>
-    <div class="data-summary"><div><strong>${state.activities.length}</strong><span>Activities</span></div><div><strong>${state.recurrences.length}</strong><span>Recurring schedules</span></div><div><strong>${state.team.length}</strong><span>Owners</span></div></div>
+  openModal(`<article class="modal data-modal" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">Data safety</div><h2>Backup & restore</h2><p class="modal-description">Keep a portable copy of your posts, channel drafts, schedule, and local references.</p></div><button class="close-button" data-close>×</button></header>
+    <div class="data-summary"><div><strong>${state.activities.length}</strong><span>Posts</span></div><div><strong>${state.activities.reduce((sum, post) => sum + post.publicationTargets.length, 0)}</strong><span>Channel drafts</span></div><div><strong>${state.activities.reduce((sum, post) => sum + post.attachments.length, 0)}</strong><span>References</span></div></div>
     <section class="data-action"><div><strong>Download a complete backup</strong><p>Save a dated JSON file that can restore this browser or move the plan to another device.</p></div><button class="button primary" id="downloadBackup">Download backup</button></section>
     <section class="data-action restore-action"><div><strong>Restore from a backup</strong><p>Choose a WAVE JSON backup. The file is checked before your current plan is replaced.</p></div><label class="button file-button">Choose backup<input id="restoreInput" type="file" accept="application/json,.json"/></label></section>
     <div class="restore-preview hidden" id="restorePreview"></div><p class="form-error hidden" id="restoreError"></p>
@@ -624,10 +610,10 @@ function showDataTools() {
       const backup = JSON.parse(await file.text());
       const source = backup?.format === "webster-wave-backup" ? backup.data : backup;
       if (!source || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-      preview.innerHTML = `<div><strong>${source.activities.length}</strong><span>activities found in ${escapeHtml(file.name)}</span></div><button class="button primary" id="confirmRestore">Replace current plan</button>`;
+      preview.innerHTML = `<div><strong>${source.activities.length}</strong><span>posts found in ${escapeHtml(file.name)}</span></div><button class="button primary" id="confirmRestore">Replace current posts</button>`;
       preview.classList.remove("hidden");
       overlay.querySelector("#confirmRestore").addEventListener("click", () => {
-        if (!window.confirm(`Replace the current WAVE plan with ${source.activities.length} activities from this backup? Download a backup first if you may need the current data.`)) return;
+        if (!window.confirm(`Replace the current WAVE posts with ${source.activities.length} posts from this backup? Download a backup first if you may need the current data.`)) return;
         try {
           restoreBackup(backup);
           ownerFilter = "All"; verticalFilter = "All"; statusFilter = "All"; plannerFilter = "All"; activitySearch = "";
@@ -645,7 +631,7 @@ function showDataTools() {
   });
 }
 
-function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
+function legacyShowActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   const activity = id ? state.activities.find((item) => item.id === id) : null;
   const schedule = getSchedule(activity);
   const editing = Boolean(activity);
@@ -839,6 +825,66 @@ function showActivityForm(id = null, defaultDate = selectedDate, context = {}) {
   });
 }
 
+function showActivityForm(id = null, defaultDate = selectedDate) {
+  const activity = id ? state.activities.find((item) => item.id === id && item.kind === "content") : null;
+  let draftAttachments = activity?.attachments.map((file) => ({ ...file })) || [];
+  const selectedChannels = new Set((activity?.publicationTargets || []).map((target) => target.channel).filter((channel) => MARKETING_CHANNELS.includes(channel)));
+  if (!selectedChannels.size) selectedChannels.add("LinkedIn");
+  const formats = Array.from(new Set([...CONTENT_FORMATS, activity?.contentFormat].filter(Boolean)));
+  const objectives = Array.from(new Set([...state.contentObjectives, activity?.category].filter(Boolean)));
+  openModal(`<article class="modal form-modal post-generator-modal" role="dialog" aria-modal="true"><header class="modal-head"><div><div class="eyebrow">${activity ? "Regenerate post" : "New social post"}</div><h2>${activity ? "Update and regenerate drafts" : "What do you want to post about?"}</h2><p class="modal-description">Choose the channels. WAVE will create one editable draft for each.</p></div><button class="close-button" data-close>×</button></header>
+    <form id="postGeneratorForm" class="post-generator-form"><label class="field post-topic-field">Topic<textarea id="postTopic" required maxlength="500" rows="5" placeholder="Describe the idea, announcement, insight, or story you want to share">${escapeHtml(activity?.topic || activity?.title || "")}</textarea></label>
+      <fieldset class="channel-chip-field"><legend>Channels</legend><div class="channel-chips">${MARKETING_CHANNELS.map((channel) => `<label><input type="checkbox" value="${channel}" ${selectedChannels.has(channel) ? "checked" : ""}/><span>${escapeHtml(channel)}</span></label>`).join("")}</div><p class="form-error hidden" id="channelError">Select at least one channel.</p></fieldset>
+      <details class="advanced-options" ${activity ? "open" : ""}><summary><span><strong>Advanced options</strong><small>Format, objective, timing, instructions, and references</small></span><i>⌄</i></summary><div class="advanced-options-grid">
+        <label class="field">Post format<select id="postFormat">${formats.map((format) => `<option ${activity?.contentFormat === format ? "selected" : ""}>${escapeHtml(format)}</option>`).join("")}</select></label>
+        <label class="field">Objective<select id="postObjective">${objectives.map((objective) => `<option ${activity?.category === objective ? "selected" : ""}>${escapeHtml(objective)}</option>`).join("")}</select></label>
+        <label class="field">Schedule date<input id="postDate" type="date" value="${activity?.date || defaultDate}"/></label>
+        <label class="field">Schedule time <span class="field-help">Optional</span><input id="postTime" type="time" value="${escapeHtml(activity?.time || "")}"/></label>
+        <label class="field span-2">Generation instructions <span class="field-help">Optional</span><textarea id="postInstructions" rows="3" placeholder="Tone, audience, key points, CTA, or words to avoid">${escapeHtml(activity?.additionalDetails || "")}</textarea></label>
+        <label class="field span-2">Reference links <span class="field-help">Optional</span><textarea id="postResources" rows="2" placeholder="Add one link per line">${escapeHtml(activity?.resources || "")}</textarea></label>
+        <section class="content-reference-files span-2"><div><strong>Reference files</strong><small>Stored in this browser · 1.5 MB each / 3 MB total</small></div><label class="file-input">＋ Add files<input id="postAttachmentInput" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt"/></label><div id="postAttachmentEditor"></div><p class="form-error hidden" id="postAttachmentError"></p></section>
+      </div></details>
+      <div class="form-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">✦ ${activity ? "Regenerate drafts" : "Generate drafts"}</button></div>
+    </form></article>`);
+
+  const drawAttachments = () => {
+    const editor = overlay.querySelector("#postAttachmentEditor");
+    editor.innerHTML = draftAttachments.length ? `<div class="attachment-editor">${draftAttachments.map((file, index) => `<div><span>▣</span><strong>${escapeHtml(file.name)}</strong><small>${Math.ceil(file.size / 1024)} KB</small><button type="button" data-remove-post-file="${index}">×</button></div>`).join("")}</div>` : '<p class="empty-copy">No reference files added.</p>';
+    editor.querySelectorAll("[data-remove-post-file]").forEach((button) => button.addEventListener("click", () => { draftAttachments.splice(Number(button.dataset.removePostFile), 1); drawAttachments(); }));
+  };
+  drawAttachments();
+  overlay.querySelector("#postAttachmentInput").addEventListener("change", async (event) => {
+    const error = overlay.querySelector("#postAttachmentError"); error.classList.add("hidden");
+    for (const file of event.target.files) {
+      if (file.size > 1_500_000 || draftAttachments.reduce((sum, item) => sum + item.size, 0) + file.size > 3_000_000) { error.textContent = `${file.name} exceeds the attachment limit.`; error.classList.remove("hidden"); continue; }
+      draftAttachments.push(await readFile(file));
+    }
+    event.target.value = ""; drawAttachments();
+  });
+  overlay.querySelector("#postGeneratorForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const channels = [...overlay.querySelectorAll('.channel-chips input:checked')].map((input) => input.value);
+    const error = overlay.querySelector("#channelError");
+    if (!channels.length) { error.classList.remove("hidden"); return; }
+    const topic = overlay.querySelector("#postTopic").value.trim();
+    const previousTargets = new Map((activity?.publicationTargets || []).map((target) => [target.channel, target]));
+    const format = overlay.querySelector("#postFormat").value;
+    const payload = {
+      title: topic, topic, kind: "content", vertical: "Marketing", owner: activity?.owner || state.profile.name || DEFAULT_OWNER,
+      date: overlay.querySelector("#postDate").value || defaultDate, time: overlay.querySelector("#postTime").value,
+      priority: activity?.priority || "Medium", activityType: format, contentFormat: format, category: overlay.querySelector("#postObjective").value,
+      contentStatus: "Ready for Review", generationStatus: "generating", additionalDetails: overlay.querySelector("#postInstructions").value.trim(),
+      resources: overlay.querySelector("#postResources").value.trim(), attachments: draftAttachments,
+      publicationTargets: channels.map((channel) => ({ ...(previousTargets.get(channel) || {}), channel, status: "Ready for Review", accounts: [], accountStatuses: [] })),
+      items: (state.contentTemplates[format] || []).map((label) => ({ id: uid(), label, done: true })),
+    };
+    const saved = activity ? updateActivity(activity.id, payload) : addActivity(payload);
+    generatePostDrafts(saved.id);
+    selectedDate = saved.date; monthStart = firstOfMonth(saved.date); activeModule = "posts"; studioFilter = "All";
+    closeModal(); render(); showContentStudioDetail(saved.id);
+  });
+}
+
 function showReminder(force = false) {
   const current = today(); const now = new Date();
   const [reminderHour, reminderMinute] = state.settings.reminderTime.split(":").map(Number);
@@ -856,11 +902,5 @@ function showReminder(force = false) {
 }
 
 syncRecurrences();
-carryForward();
 save();
 render();
-if (localStorage.getItem(SESSION_KEY) === "active") showReminder();
-setInterval(() => {
-  carryForward();
-  if (localStorage.getItem(SESSION_KEY) === "active" && !reminderShown) showReminder();
-}, 30_000);

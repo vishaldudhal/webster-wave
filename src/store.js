@@ -123,6 +123,24 @@ const addDemoOutput = (activity) => {
   return activity;
 };
 
+export function generatePostDrafts(id) {
+  const activity = state.activities.find((item) => item.id === id && item.kind === "content");
+  if (!activity) return null;
+  const revision = Math.max(0, Number(activity.contentOutput?.revision || 0)) + 1;
+  activity.contentOutput = normalizeContentOutput({ ...createDemoOutput(activity), revision });
+  activity.demoContent = false;
+  activity.generationStatus = "ready";
+  activity.contentStatus = "Ready for Review";
+  activity.publicationTargets.forEach((target) => {
+    target.status = "Ready for Review";
+    target.accountStatuses = (target.accounts || []).map((account) => ({ account, status: "Ready for Review" }));
+  });
+  activity.history.push({ type: "generated", note: "Channel drafts generated.", at: new Date().toISOString() });
+  activity.updatedAt = new Date().toISOString();
+  save();
+  return activity;
+}
+
 const createDemoAiContent = (owner = DEFAULT_OWNER) => normalizeActivity({
   id: "wave-demo-ai-content-v1",
   demoContent: true,
@@ -235,57 +253,22 @@ function templateFrom(activity) {
   };
 }
 
-function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Business Development" }) {
-  const base = today();
-  const team = [profile.name || DEFAULT_OWNER, "Aisha", "Rahul"];
-  const make = (offset, title, vertical, options = {}) => {
-    const labels = options.steps || VERTICAL_TEMPLATES[vertical] || [];
-    const date = shiftDate(base, offset);
-    return normalizeActivity({
-      title, vertical, date, originalDate: options.originalDate || date,
-      owner: options.owner || team[0], priority: options.priority || "Medium",
-      platform: options.platform || "", activityType: options.activityType || "",
-      category: options.category || "", topic: options.topic || "", blogType: options.blogType || "",
-      additionalDetails: options.details || "", notes: options.notes || "", outcome: options.outcome || "",
-      resources: options.resources || "", followUpDate: options.followUpDate || "", followUpDone: Boolean(options.followUpDone),
-      fixed: Boolean(options.fixed), manualDone: Boolean(options.manualDone), publicationTargets: options.publicationTargets || [],
-      items: labels.map((label, index) => ({ label, done: index < (options.completed || 0) })),
-      history: options.history || [], recurrenceId: options.recurrenceId || "", occurrenceDate: options.occurrenceDate || "",
-    });
+function createDemoState(profile = { name: DEFAULT_OWNER, email: "", role: "Social Media Manager" }) {
+  const owner = profile.name || DEFAULT_OWNER;
+  return {
+    schemaVersion: 11,
+    activities: [createDemoAiContent(owner)],
+    recurrences: [],
+    team: [owner],
+    verticals: ["Marketing"],
+    profile: { name: owner, email: profile.email || "", role: profile.role || "Social Media Manager", avatar: profile.avatar || "" },
+    settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true },
+    templates: {},
+    activityTemplates: {},
+    contentTemplates: { ...CONTENT_TEMPLATES },
+    contentObjectives: [...CONTENT_OBJECTIVES],
+    memberDetails: {},
   };
-
-  const carriedFrom = shiftDate(base, -2);
-  const recurrenceId = uid();
-  let recurringDate = base;
-  while (weekdayNumber(recurringDate) !== 5) recurringDate = shiftDate(recurringDate, 1);
-  const activities = [
-    createDemoAiContent(profile.name || DEFAULT_OWNER),
-    make(0, "Publish the November LinkedIn insight", "Marketing", { owner: "Aisha", platform: "LinkedIn", activityType: "Post", category: "Awareness", topic: "Why consistency compounds in digital growth", priority: "High", completed: 4, publicationTargets: [{ channel: "LinkedIn", status: "Scheduled" }, { channel: "Twitter / X", status: "Draft" }], details: "Final copy approved. Add the client-safe example and schedule for 5:30 PM.", notes: "Use the sage campaign template.", resources: "https://webster.co.in" }),
-    make(0, "Follow up with five warm prospects", "Direct Outreach", { priority: "High", platform: "Email", activityType: "Follow-up", category: "Conversion", completed: 3, followUpDate: base, details: "Prioritize the prospects who opened the proposal twice.", notes: "Personalize the first line for each contact." }),
-    make(0, "Qualify the new website enquiry", "Inbound", { owner: "Rahul", priority: "High", platform: "Website", activityType: "Call", category: "Lead generation", completed: 2, followUpDate: base, details: "Discovery call for a manufacturing website redesign.", resources: "https://webster.co.in/contact" }),
-    make(0, "Visit the Kothrud manufacturing cluster", "Local Business Development", { fixed: true, platform: "In person", activityType: "Visit", category: "Lead generation", completed: 1, details: "Meet three shortlisted businesses and record decision-maker details." }),
-    make(0, "Send the revised partnership proposal", "Partnerships", { owner: "Rahul", priority: "High", platform: "Email", activityType: "Proposal", category: "Partnership", completed: 3, originalDate: carriedFrom, history: [{ type: "carried", from: carriedFrom, to: base, at: new Date().toISOString() }], details: "Updated scope includes referral ownership and quarterly co-marketing." }),
-    make(0, "Introduce Webster to Rohan’s founder network", "Existing Network", { completed: 6, platform: "WhatsApp", activityType: "Follow-up", category: "Relationship", outcome: "Warm introduction made to two founders." }),
-    make(1, "Create the client-results carousel", "Marketing", { owner: "Aisha", platform: "Instagram", activityType: "Post", category: "Awareness", completed: 2, publicationTargets: [{ channel: "Instagram", status: "Draft" }, { channel: "Facebook", status: "Idea" }], details: "Five slides: challenge, approach, transformation, metric, CTA." }),
-    make(1, "Reconnect with Meridian Engineering", "Past Client Development", { priority: "High", platform: "Phone", activityType: "Call", category: "Retention", completed: 1, followUpDate: shiftDate(base, 2), details: "Explore annual website maintenance and SEO support." }),
-    make(2, "Draft Life at Webster culture story", "Marketing", { owner: "Aisha", platform: "Life at Webster Blog", blogType: "Life at Webster", activityType: "Article", category: "Engagement", completed: 2, publicationTargets: [{ channel: "Blogs", status: "Draft" }, { channel: "LinkedIn", status: "Idea" }], topic: "How the team runs Monday planning", details: "Include candid team photographs and one quote from each department." }),
-    make(2, "Explore co-selling with Northstar Consulting", "Partnerships", { owner: "Rahul", platform: "Meeting", activityType: "Meeting", category: "Partnership", completed: 2, followUpDate: shiftDate(base, 4), details: "Define the shared ICP and referral handoff." }),
-    make(3, "Record the website audit walkthrough", "Marketing", { owner: "Aisha", platform: "YouTube", activityType: "Video", category: "Awareness", priority: "High", completed: 1, publicationTargets: [{ channel: "YouTube", status: "In review" }, { channel: "Instagram", status: "Idea" }], details: "Eight-minute screen recording with three actionable fixes." }),
-    make(3, "Friday pipeline and follow-up review", "Existing Network", { recurrenceId, occurrenceDate: recurringDate, platform: "Meeting", activityType: "Review", category: "Relationship", completed: 0, fixed: true, details: "Review every open conversation and set the next action." }),
-    make(4, "Attend Pune Founders Circle meetup", "Events & Networking", { owner: "Rahul", fixed: true, platform: "In person", activityType: "Event", category: "Networking", completed: 1, details: "Target five meaningful conversations, not card collection." }),
-    make(5, "Prepare the local business audit offer", "Local Business Development", { platform: "Website", activityType: "Proposal", category: "Conversion", completed: 2, details: "Package a 30-minute digital presence audit for local manufacturers." }),
-    make(6, "Build a shortlist of SaaS founders", "Direct Outreach", { owner: "Rahul", platform: "LinkedIn", activityType: "Research", category: "Lead generation", completed: 1, details: "Twenty Maharashtra-based B2B SaaS companies with 10–100 employees." }),
-    make(7, "Publish the monthly founder note", "Marketing", { platform: "General Blog", blogType: "General Blog", activityType: "Article", category: "Awareness", completed: 1, publicationTargets: [{ channel: "Blogs", status: "Idea" }, { channel: "LinkedIn", status: "Idea" }, { channel: "Twitter / X", status: "Idea" }], topic: "Sustainable growth beats random activity" }),
-    make(8, "Review dormant client opportunities", "Past Client Development", { owner: "Rahul", platform: "Email", activityType: "Research", category: "Retention", completed: 0, details: "Review the last twelve months and identify five relevant re-entry points." }),
-    make(9, "Plan the December content calendar", "Marketing", { owner: "Aisha", platform: "Meeting", activityType: "Planning", category: "Awareness", completed: 0, publicationTargets: [{ channel: "Instagram", status: "Idea" }, { channel: "Facebook", status: "Idea" }, { channel: "LinkedIn", status: "Idea" }, { channel: "YouTube", status: "Idea" }] }),
-    make(10, "Respond to the e-commerce redesign enquiry", "Inbound", { priority: "High", platform: "Email", activityType: "Proposal", category: "Conversion", completed: 0, followUpDate: shiftDate(base, 11), details: "Send relevant work, process, timeline range, and discovery questions." }),
-    make(-1, "Publish the Diwali campaign recap", "Marketing", { owner: "Aisha", platform: "Instagram", activityType: "Post", category: "Engagement", completed: 6, publicationTargets: [{ channel: "Instagram", status: "Published" }, { channel: "Facebook", status: "Published" }], outcome: "4.8% engagement rate and three inbound conversations." }),
-    make(-1, "Complete the referral conversation with Neha", "Existing Network", { completed: 6, platform: "Phone", activityType: "Call", category: "Relationship", outcome: "Introduction scheduled for next week." }),
-    make(-2, "Follow up after the industrial expo", "Events & Networking", { owner: "Rahul", completed: 6, platform: "Email", activityType: "Follow-up", category: "Networking", outcome: "Six replies, two discovery calls booked." }),
-    make(-3, "Send the quarterly care-plan review", "Past Client Development", { completed: 6, platform: "Email", activityType: "Review", category: "Retention", outcome: "Renewal confirmed for another quarter." }),
-  ];
-  const recurrence = normalizeSchedule({ id: recurrenceId, frequency: "weekly", startDate: recurringDate, template: { title: "Friday pipeline and follow-up review", vertical: "Existing Network", owner: team[0], priority: "Medium", platform: "Meeting", activityType: "Review", category: "Relationship", additionalDetails: "Review every open conversation and set the next action.", fixed: true, checklist: VERTICAL_TEMPLATES["Existing Network"] } });
-  return { schemaVersion: 10, activities, recurrences: [recurrence], team, verticals: [...DEFAULT_VERTICALS], profile: { name: profile.name || DEFAULT_OWNER, email: profile.email || "", role: profile.role || "Business Development", avatar: profile.avatar || "" }, settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true }, templates: { ...VERTICAL_TEMPLATES }, activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES }, contentTemplates: { ...CONTENT_TEMPLATES }, contentObjectives: [...CONTENT_OBJECTIVES], memberDetails: {} };
 }
 
 function readState() {
@@ -299,26 +282,23 @@ function readState() {
         if (storedVersion < 9 && hasContentPlan && activity.kind === "content" && !activity.contentOutput) addDemoOutput(activity);
         if (storedVersion < 10 && activity.demoContent && activity.contentOutput) addDemoAssets(activity);
         return activity;
-      });
-      if (Number(stored.schemaVersion || 1) < 8 && !activities.some((activity) => activity.id === "wave-demo-ai-content-v1")) {
-        activities.unshift(createDemoAiContent(stored.profile?.name || DEFAULT_OWNER));
-      }
+      }).filter((activity) => activity.kind === "content");
       const migrated = {
         ...stored,
-        schemaVersion: 10,
+        schemaVersion: 11,
         activities,
-        recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule) : [],
+        recurrences: Array.isArray(stored.recurrences) ? stored.recurrences.map(normalizeSchedule).filter((schedule) => schedule.template?.kind === "content") : [],
         team: Array.from(new Set([DEFAULT_OWNER, ...(stored.team || []), ...activities.map((item) => item.owner).filter(Boolean)])),
-        verticals: Array.from(new Set([...DEFAULT_VERTICALS, ...(stored.verticals || []), ...activities.map((item) => item.vertical).filter(Boolean)])),
-        profile: { name: DEFAULT_OWNER, email: "", role: "Business Development", avatar: "", ...(stored.profile || {}) },
-        settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true, ...(stored.settings || {}) },
-        templates: { ...VERTICAL_TEMPLATES, ...(stored.templates || {}) },
-        activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES, ...(stored.activityTemplates || {}) },
+        verticals: ["Marketing"],
+        profile: { name: stored.profile?.name || DEFAULT_OWNER, email: stored.profile?.email || "", role: stored.profile?.role === "Business Development" ? "Social Media Manager" : stored.profile?.role || "Social Media Manager", avatar: stored.profile?.avatar || "" },
+        settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true, ...(stored.settings || {}), reminderEnabled: false, autoReschedule: false },
+        templates: {},
+        activityTemplates: {},
         contentTemplates: { ...CONTENT_TEMPLATES, ...(stored.contentTemplates || {}) },
         contentObjectives: Array.from(new Set([...(Array.isArray(stored.contentObjectives) ? stored.contentObjectives : CONTENT_OBJECTIVES)])),
         memberDetails: stored.memberDetails && typeof stored.memberDetails === "object" ? stored.memberDetails : {},
       };
-      if (storedVersion < 10) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      if (storedVersion < 11) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
       return migrated;
     }
   } catch { /* Fall through to starter data. */ }
@@ -330,19 +310,19 @@ export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)
 
 function normalizedState(source) {
   if (!source || typeof source !== "object" || !Array.isArray(source.activities)) throw new Error("This file does not contain a valid WAVE plan.");
-  if (Number(source.schemaVersion || 1) > 10) throw new Error("This backup was created by a newer version of WAVE.");
+  if (Number(source.schemaVersion || 1) > 11) throw new Error("This backup was created by a newer version of WAVE.");
   if (source.recurrences != null && !Array.isArray(source.recurrences)) throw new Error("The recurring schedule data is invalid.");
-  const activities = source.activities.map(normalizeActivity);
+  const activities = source.activities.map(normalizeActivity).filter((activity) => activity.kind === "content");
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     activities,
-    recurrences: (source.recurrences || []).map(normalizeSchedule),
+    recurrences: (source.recurrences || []).map(normalizeSchedule).filter((schedule) => schedule.template?.kind === "content"),
     team: Array.from(new Set([DEFAULT_OWNER, ...(Array.isArray(source.team) ? source.team : []), ...activities.map((item) => item.owner).filter(Boolean)])),
-    verticals: Array.from(new Set([...DEFAULT_VERTICALS, ...(Array.isArray(source.verticals) ? source.verticals : []), ...activities.map((item) => item.vertical).filter(Boolean)])),
-    profile: { name: DEFAULT_OWNER, email: "", role: "Business Development", avatar: "", ...(source.profile || {}) },
-    settings: { workingDays: [1, 2, 3, 4, 5], holidays: [], reminderEnabled: true, reminderTime: "10:00", defaultPlannerView: "week", timezone: "Asia/Kolkata", autoReschedule: true, notificationFollowUps: true, notificationOverdue: true, notificationReviews: true, notificationPublishing: true, ...(source.settings || {}) },
-    templates: { ...VERTICAL_TEMPLATES, ...(source.templates || {}) },
-    activityTemplates: { ...BUSINESS_ACTIVITY_TEMPLATES, ...(source.activityTemplates || {}) },
+    verticals: ["Marketing"],
+    profile: { name: source.profile?.name || DEFAULT_OWNER, email: source.profile?.email || "", role: source.profile?.role === "Business Development" ? "Social Media Manager" : source.profile?.role || "Social Media Manager", avatar: source.profile?.avatar || "" },
+    settings: { timezone: "Asia/Kolkata", notificationReviews: true, notificationPublishing: true, ...(source.settings || {}), reminderEnabled: false, autoReschedule: false },
+    templates: {},
+    activityTemplates: {},
     contentTemplates: { ...CONTENT_TEMPLATES, ...(source.contentTemplates || {}) },
     contentObjectives: Array.from(new Set([...(Array.isArray(source.contentObjectives) ? source.contentObjectives : CONTENT_OBJECTIVES)])),
     memberDetails: source.memberDetails && typeof source.memberDetails === "object" ? source.memberDetails : {},
@@ -354,7 +334,7 @@ export function createBackup() {
     format: "webster-wave-backup",
     backupVersion: 1,
     exportedAt: new Date().toISOString(),
-    appVersion: "1.2.0",
+    appVersion: "2.0.0",
     data: JSON.parse(JSON.stringify(state)),
   };
 }
