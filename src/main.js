@@ -1,15 +1,19 @@
 import "./social.css";
-import { LAST_CHANNELS_KEY, MARKETING_CHANNELS, SESSION_KEY } from "./config.js";
+import { LAST_CHANNELS_KEY, MARKETING_CHANNELS, SESSION_KEY, UI_KEY } from "./config.js";
 import { approveAll, approveChannel, canSchedule, createBackup, createPost, deletePost, findPost, publishPost, restoreBackup, save, schedulePost, state, updateAsset, updateDraft, updatePost } from "./store.js";
 
 const app = document.querySelector("#app");
 const overlay = document.querySelector("#overlay");
-const icons = { LinkedIn: "in", Instagram: "◎", Facebook: "f", X: "𝕏" };
+const icons = { LinkedIn: "in", Instagram: "◎", Facebook: "f", X: "𝕏", Blog: "W" };
 const examples = ["Why your WooCommerce checkout loses sales", "Three ways consistent content builds customer trust", "What growing businesses should automate first"];
 let route = "Overview";
 let selectedPostId = "";
 let calendarCursor = new Date();
 let generator = null;
+let activeReviewTab = "";
+let postDirty = false;
+let cropState = null;
+const filters = { search: "", preset: "All dates", from: "", to: "", channel: "All channels", status: "All statuses", type: "All types", sort: "Updated newest" };
 let toastTimer;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 const localDate = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -19,6 +23,7 @@ const isPast = (post) => Boolean(post.date && post.time && new Date(`${post.date
 const statusClass = (status) => status.toLowerCase().replace(/\s+/g, "-");
 
 function channelBadge(channel) { return `<span class="channel-icon ${channel.toLowerCase()}">${icons[channel]}</span><span>${channel}</span>`; }
+function avatar(size = "") { return state.profile.photo ? `<img class="avatar ${size}" src="${esc(state.profile.photo)}" alt="${esc(state.profile.name)}">` : `<span class="avatar ${size}" aria-hidden="true">${esc((state.profile.name || "V")[0].toUpperCase())}</span>`; }
 function pill(status) { return `<span class="status-pill ${statusClass(status)}">${esc(status)}</span>`; }
 function toast(message, tone = "success") {
   clearTimeout(toastTimer);
@@ -43,16 +48,18 @@ function renderLogin() {
   });
 }
 function renderShell() {
-  app.innerHTML = `<div class="app-shell">
-    <aside class="sidebar" id="sidebar"><div class="brand"><img src="/brand/wave-momentum-mark-light.svg" alt=""><strong>wave</strong></div>
+  const collapsed = localStorage.getItem(UI_KEY) === "collapsed";
+  app.innerHTML = `<div class="app-shell ${collapsed ? "sidebar-collapsed" : ""}">
+    <aside class="sidebar" id="sidebar"><div class="brand"><img src="/brand/wave-momentum-mark-light.svg" alt=""><strong>wave</strong><button class="sidebar-toggle" id="sidebarToggle" aria-label="${collapsed ? "Expand" : "Collapse"} sidebar" title="${collapsed ? "Expand" : "Collapse"} sidebar">${collapsed ? "›" : "‹"}</button></div>
       <nav class="side-nav" aria-label="Main navigation">${["Overview", "Posts", "Calendar", "Settings"].map((name) => `<button data-route="${name}" aria-label="${name}" title="${name}" class="${route === name ? "active" : ""}">${routeIcon(name)}<span>${name}</span></button>`).join("")}</nav>
-      <div class="profile-mini"><span>${esc((state.profile.name || "V")[0])}</span><div><strong>${esc(state.profile.name)}</strong><small>Social Media Manager</small></div></div>
+      <button class="profile-mini" data-route="Settings" aria-label="Open profile settings">${avatar()}<div><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></div></button>
     </aside>
-    <div class="workspace"><header class="topbar"><button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button><div><small>Social publishing</small><strong>${route}</strong></div><button class="button primary compact" data-open-generator aria-label="Generate posts">+ <span>Generate posts</span></button></header><main class="page" id="page"></main></div>
+    <div class="workspace"><header class="topbar"><button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button><div class="route-title"><small>Social publishing</small><strong>${route}</strong></div><button class="button primary compact" data-open-generator aria-label="Generate posts">+ <span>Generate posts</span></button><button class="header-profile" data-route="Settings" aria-label="Open profile settings">${avatar("small")}<span class="profile-copy"><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></span></button></header><main class="page" id="page"></main></div>
   </div>`;
   document.querySelectorAll("[data-route]").forEach((button) => button.addEventListener("click", () => { route = button.dataset.route; closeMobileNav(); renderShell(); }));
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", openGenerator));
   document.querySelector("#menuButton").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("mobile-open"));
+  document.querySelector("#sidebarToggle").addEventListener("click", () => { localStorage.setItem(UI_KEY, collapsed ? "expanded" : "collapsed"); renderShell(); });
   renderRoute();
 }
 function closeMobileNav() { document.querySelector("#sidebar")?.classList.remove("mobile-open"); }
@@ -85,10 +92,10 @@ function renderOverview() {
   const attention = posts.flatMap((post) => attentionFor(post).map((reason) => ({ post, reason }))).slice(0, 8);
   const byChannel = MARKETING_CHANNELS.map((channel) => [channel, posts.filter((post) => post.channels.includes(channel)).length]);
   const maxChannel = Math.max(1, ...byChannel.map(([, count]) => count));
-  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing overview</p><h1>Good ${new Date().getHours() < 12 ? "morning" : "afternoon"}, ${esc(state.profile.name.split(" ")[0])}</h1><p>See what is ready, what is scheduled and what needs attention.</p></div><button class="button primary" data-open-generator>+ Generate posts</button></div>
+  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing overview</p><h1>Good ${new Date().getHours() < 12 ? "morning" : "afternoon"}, ${esc(state.profile.name.split(" ")[0])}</h1><p>See what is ready, what is scheduled and what needs attention.</p></div></div>
     <section class="metric-grid">${counts.map(([label, count]) => `<article class="metric-card"><span>${label}</span><strong>${count}</strong></article>`).join("")}</section>
     <div class="overview-grid"><section class="card"><div class="card-heading"><div><p class="eyebrow">Coming up</p><h2>Next 5 scheduled posts</h2></div><button class="text-button" data-route-link="Calendar">View calendar</button></div>
-      ${scheduled.length ? `<div class="list">${scheduled.map((post) => postRow(post)).join("")}</div>` : emptyState("Nothing scheduled yet", "Approved posts will appear here once they are scheduled.", "Generate a post")}</section>
+      ${scheduled.length ? `<div class="list">${scheduled.map((post) => postRow(post)).join("")}</div>` : emptyState("Nothing scheduled yet", "Approved posts will appear here once they are scheduled.")}</section>
       <section class="card"><div class="card-heading"><div><p class="eyebrow">Action queue</p><h2>Needs attention</h2></div></div>
       ${attention.length ? `<div class="attention-list">${attention.map(({ post, reason }) => `<button data-open-post="${post.id}"><span class="warning-dot">!</span><span><strong>${esc(post.title)}</strong><small>${reason}</small></span><b>›</b></button>`).join("")}</div>` : `<div class="success-state"><span>✓</span><div><strong>Everything is on track</strong><p>No missing assets, approvals or past dates.</p></div></div>`}</section>
     </div>
@@ -101,42 +108,57 @@ function postRow(post) {
 function emptyState(title, copy, action = "") {
   return `<div class="empty-state"><span>✦</span><h3>${title}</h3><p>${copy}</p>${action ? `<button class="button secondary" data-open-generator>${action}</button>` : ""}</div>`;
 }
+function dateBounds() {
+  const now = new Date();
+  if (filters.preset === "Today") return [localDate(now), localDate(now)];
+  if (filters.preset === "This week") { const start = new Date(now); start.setDate(now.getDate() - ((now.getDay() + 6) % 7)); const end = new Date(start); end.setDate(start.getDate() + 6); return [localDate(start), localDate(end)]; }
+  if (filters.preset === "This month") return [`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`, localDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))];
+  if (filters.preset === "Custom") return [filters.from, filters.to];
+  return ["", ""];
+}
+function postType(post) { return post.channels.includes("Blog") ? (post.channels.length > 1 ? "Mixed" : "Blog") : "Social"; }
+function filteredPosts(includeSearch = true) {
+  const [from, to] = dateBounds(); const query = filters.search.toLowerCase();
+  const posts = state.activities.filter((post) => (!includeSearch || !query || post.title.toLowerCase().includes(query)) && (!from || post.date >= from) && (!to || post.date <= to) && (filters.channel === "All channels" || post.channels.includes(filters.channel)) && (filters.status === "All statuses" || post.contentStatus === filters.status) && (filters.type === "All types" || postType(post) === filters.type));
+  const sorts = { "Updated newest": (a, b) => b.updatedAt.localeCompare(a.updatedAt), "Updated oldest": (a, b) => a.updatedAt.localeCompare(b.updatedAt), "Publish date ↑": (a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`), "Publish date ↓": (a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`), "Title A–Z": (a, b) => a.title.localeCompare(b.title) };
+  return posts.sort(sorts[filters.sort]);
+}
+const selectOptions = (items, selected) => items.map((item) => `<option ${item === selected ? "selected" : ""}>${esc(item)}</option>`).join("");
+function filterPanel(includeSearch = false) {
+  return `<section class="filter-panel" aria-label="Post filters">${includeSearch ? `<label class="filter-search"><span>Search</span><input id="postSearch" value="${esc(filters.search)}" placeholder="Search posts"></label>` : ""}<label><span>Date range</span><select data-filter-key="preset">${selectOptions(["All dates", "Today", "This week", "This month", "Custom"], filters.preset)}</select></label><div class="custom-dates ${filters.preset === "Custom" ? "" : "hidden"}"><label><span>From</span><input type="date" data-filter-key="from" value="${filters.from}"></label><label><span>To</span><input type="date" data-filter-key="to" value="${filters.to}" min="${filters.from}"></label></div><label><span>Channel</span><select data-filter-key="channel">${selectOptions(["All channels", ...MARKETING_CHANNELS], filters.channel)}</select></label><label><span>Status</span><select data-filter-key="status">${selectOptions(["All statuses", "Ready for Review", "Approved", "Scheduled", "Published"], filters.status)}</select></label><label><span>Post type</span><select data-filter-key="type">${selectOptions(["All types", "Social", "Blog", "Mixed"], filters.type)}</select></label><label><span>Sort by</span><select data-filter-key="sort">${selectOptions(["Updated newest", "Updated oldest", "Publish date ↑", "Publish date ↓", "Title A–Z"], filters.sort)}</select></label><button class="button secondary clear-filters" type="button" id="clearFilters">Clear filters</button></section>`;
+}
+function clearFilters() { Object.assign(filters, { search: "", preset: "All dates", from: "", to: "", channel: "All channels", status: "All statuses", type: "All types", sort: "Updated newest" }); }
+function bindFilters(refresh, updateOnly) {
+  document.querySelector("#postSearch")?.addEventListener("input", (event) => { filters.search = event.target.value; updateOnly(); });
+  document.querySelectorAll("[data-filter-key]").forEach((input) => input.addEventListener("change", () => { filters[input.dataset.filterKey] = input.value; refresh(); }));
+  document.querySelector("#clearFilters")?.addEventListener("click", () => { clearFilters(); refresh(); });
+}
 function renderPosts() {
-  const posts = [...state.activities].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Content studio</p><h1>Posts</h1><p>Review, approve and schedule every channel from one place.</p></div><button class="button primary" data-open-generator>+ Generate posts</button></div>
-    <div class="filter-bar"><label class="search-field"><span class="sr-only">Search posts</span><input id="postSearch" placeholder="Search posts"></label><div class="filter-chips"><button class="chip active" data-filter="All">All</button>${["Ready for Review", "Approved", "Scheduled", "Published"].map((status) => `<button class="chip" data-filter="${status}">${status}</button>`).join("")}</div></div>
-    <section class="card posts-card" id="postsList">${posts.length ? posts.map(postRow).join("") : emptyState("No posts yet", "Generate your first social post to start the workflow.", "Generate posts")}</section>`;
-  let filter = "All";
-  const update = () => {
-    const query = document.querySelector("#postSearch").value.toLowerCase();
-    const filtered = posts.filter((post) => (filter === "All" || post.contentStatus === filter) && post.title.toLowerCase().includes(query));
-    document.querySelector("#postsList").innerHTML = filtered.length ? filtered.map(postRow).join("") : emptyState("No matching posts", "Try another search or status filter.");
-    bindPostOpen();
-  };
-  document.querySelector("#postSearch").addEventListener("input", update);
-  document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => {
-    filter = button.dataset.filter; document.querySelectorAll("[data-filter]").forEach((item) => item.classList.toggle("active", item === button)); update();
-  }));
-  bindCommon();
+  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Content studio</p><h1>Posts</h1><p>Review, approve and schedule every channel from one place.</p></div></div>${filterPanel(true)}<div class="filter-summary"><span id="resultCount"></span></div><section class="card posts-card" id="postsList"></section>`;
+  const update = () => { const posts = filteredPosts(); document.querySelector("#resultCount").textContent = `${posts.length} ${posts.length === 1 ? "post" : "posts"}`; document.querySelector("#postsList").innerHTML = posts.length ? posts.map(postRow).join("") : emptyState(state.activities.length ? "No matching posts" : "No posts yet", state.activities.length ? "Try clearing or changing your filters." : "Generate your first post to start the workflow."); bindPostOpen(); };
+  update(); bindFilters(renderPosts, update); bindCommon();
 }
 function renderCalendar() {
   const year = calendarCursor.getFullYear(); const month = calendarCursor.getMonth();
   const first = new Date(year, month, 1); const start = new Date(year, month, 1 - ((first.getDay() + 6) % 7));
   const cells = Array.from({ length: 42 }, (_, index) => { const date = new Date(start); date.setDate(start.getDate() + index); return date; });
-  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing calendar</p><h1>Calendar</h1><p>See publishing volume without crowded calendar cells.</p></div><button class="button primary" data-open-generator>+ Generate posts</button></div>
+  const visiblePosts = filteredPosts(false);
+  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing calendar</p><h1>Calendar</h1><p>See publishing volume without crowded calendar cells.</p></div></div>${filterPanel()}
+    <div class="filter-summary"><span>${visiblePosts.length} ${visiblePosts.length === 1 ? "post" : "posts"} shown</span></div>
     <section class="card calendar-card"><div class="calendar-toolbar"><button class="icon-button" data-month="-1" aria-label="Previous month">‹</button><h2>${new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(first)}</h2><button class="icon-button" data-month="1" aria-label="Next month">›</button></div>
     <div class="calendar-weekdays">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => `<span>${day}</span>`).join("")}</div>
     <div class="calendar-grid">${cells.map((date) => {
-      const key = localDate(date); const dayPosts = state.activities.filter((post) => post.date === key);
+      const key = localDate(date); const dayPosts = visiblePosts.filter((post) => post.date === key);
       return `<button class="calendar-cell ${date.getMonth() !== month ? "outside" : ""} ${key === localDate() ? "today" : ""}" data-day="${key}"><span>${date.getDate()}</span>${dayPosts.length ? `<b aria-label="${dayPosts.length} posts">${dayPosts.length}</b>` : ""}</button>`;
     }).join("")}</div></section>`;
   document.querySelectorAll("[data-month]").forEach((button) => button.addEventListener("click", () => { calendarCursor = new Date(year, month + Number(button.dataset.month), 1); renderCalendar(); }));
-  document.querySelectorAll("[data-day]").forEach((button) => button.addEventListener("click", () => openDay(button.dataset.day)));
+  document.querySelectorAll("[data-day]").forEach((button) => button.addEventListener("click", () => openDay(button.dataset.day, visiblePosts)));
+  bindFilters(renderCalendar, renderCalendar);
   bindCommon();
 }
-function openDay(date) {
-  const posts = state.activities.filter((post) => post.date === date);
-  showModal(`<div class="modal-header"><div><p class="eyebrow">Publishing day</p><h2>${formatDate(date)}</h2></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body">${posts.length ? `<div class="list">${posts.map(postRow).join("")}</div>` : emptyState("No posts on this day", "Choose another date or generate a new post.", "Generate a post")}</div>`, "modal small");
+function openDay(date, source = filteredPosts()) {
+  const posts = source.filter((post) => post.date === date);
+  showModal(`<div class="modal-header"><div><p class="eyebrow">Publishing day</p><h2>${formatDate(date)}</h2></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body">${posts.length ? `<div class="list">${posts.map(postRow).join("")}</div>` : emptyState("No posts on this day", "Choose another date or generate a new post.")}</div>`, "modal small");
   bindCommon();
 }
 function renderSettings() {
@@ -144,7 +166,7 @@ function renderSettings() {
     <div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections">${["My Profile", "Integrations", "Notifications", "Data Management"].map((name, index) => `<button data-setting="${index}" class="${index === 0 ? "active" : ""}">${name}</button>`).join("")}</nav><section class="card settings-panel" id="settingsPanel"></section></div>`;
   const renderSection = (index) => {
     const panel = document.querySelector("#settingsPanel");
-    if (index === 0) panel.innerHTML = `<div class="card-heading"><div><p class="eyebrow">Account</p><h2>My Profile</h2></div></div><form id="profileForm" class="form-stack"><label class="field"><span>Name</span><input name="name" value="${esc(state.profile.name)}" required></label><label class="field"><span>Email</span><input name="email" type="email" value="${esc(state.profile.email)}" placeholder="you@company.com"></label><label class="field"><span>Role</span><input value="Social Media Manager" disabled></label><button class="button primary" type="submit">Save profile</button></form>`;
+    if (index === 0) panel.innerHTML = `<div class="card-heading"><div><p class="eyebrow">Account</p><h2>My Profile</h2></div></div><form id="profileForm" class="profile-form"><div class="photo-editor"><div id="profilePhotoPreview">${avatar("large")}</div><div><strong>Profile photo</strong><p>Upload and crop a square image for your workspace profile.</p><label class="button secondary file-button">Upload photo<input id="profilePhotoInput" type="file" accept="image/*"></label>${state.profile.photo ? '<button class="text-button danger" type="button" id="removePhoto">Remove photo</button>' : ""}</div></div><div class="form-stack"><label class="field"><span>Name</span><input name="name" value="${esc(state.profile.name)}" required></label><label class="field"><span>Email</span><input name="email" type="email" value="${esc(state.profile.email)}" placeholder="you@company.com"></label><label class="field"><span>Role</span><input name="role" value="${esc(state.profile.role)}" required></label><button class="button primary" type="submit">Save profile</button></div></form>`;
     if (index === 1) panel.innerHTML = `<div class="card-heading"><div><p class="eyebrow">Channels</p><h2>Integrations</h2></div></div><div class="integration-list">${MARKETING_CHANNELS.map((channel) => `<div><span>${channelBadge(channel)}</span><span class="status-pill warning">Not connected</span><button class="button secondary" disabled>Connect</button></div>`).join("")}</div><p class="inline-note">Publishing integrations are ready for provider credentials when available.</p>`;
     if (index === 2) panel.innerHTML = `<div class="card-heading"><div><p class="eyebrow">Updates</p><h2>Notifications</h2></div></div><div class="toggle-list"><label><span><strong>Review reminders</strong><small>Get notified when drafts are waiting for approval.</small></span><input type="checkbox" data-notification="notificationReviews" ${state.settings.notificationReviews ? "checked" : ""}></label><label><span><strong>Publishing reminders</strong><small>Get notified before scheduled posts publish.</small></span><input type="checkbox" data-notification="notificationPublishing" ${state.settings.notificationPublishing ? "checked" : ""}></label></div>`;
     if (index === 3) panel.innerHTML = `<div class="card-heading"><div><p class="eyebrow">Portability</p><h2>Data Management</h2></div></div><div class="data-actions"><div><strong>Export a backup</strong><p>Download your posts and settings as a JSON file.</p><button class="button secondary" id="exportData">Download backup</button></div><div><strong>Restore a backup</strong><p>Import a backup previously exported from wave.</p><label class="button secondary file-button">Choose backup<input id="restoreData" type="file" accept="application/json"></label></div></div>`;
@@ -156,12 +178,30 @@ function renderSettings() {
   renderSection(0);
 }
 function bindSettings(index) {
-  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = cleanValue(data.get("email")); save(); toast("Profile saved."); renderShell(); });
+  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = cleanValue(data.get("email")); state.profile.role = cleanValue(data.get("role")); save(); toast("Profile saved."); renderShell(); });
+  document.querySelector("#profilePhotoInput")?.addEventListener("change", (event) => { const file = event.target.files[0]; if (!file) return; if (!file.type.startsWith("image/")) return toast("Choose an image file.", "error"); const reader = new FileReader(); reader.onload = () => openCropper(reader.result); reader.readAsDataURL(file); });
+  document.querySelector("#removePhoto")?.addEventListener("click", () => { state.profile.photo = ""; save(); toast("Profile photo removed."); renderShell(); });
   document.querySelectorAll("[data-notification]").forEach((input) => input.addEventListener("change", () => { state.settings[input.dataset.notification] = input.checked; save(); toast("Notification preferences saved."); }));
   document.querySelector("#exportData")?.addEventListener("click", () => {
     const blob = new Blob([createBackup()], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `wave-backup-${localDate()}.json`; link.click(); URL.revokeObjectURL(link.href); toast("Backup downloaded.");
   });
   document.querySelector("#restoreData")?.addEventListener("change", async (event) => { try { restoreBackup(await event.target.files[0].text()); toast("Backup restored."); renderShell(); } catch { toast("That backup could not be restored.", "error"); } });
+}
+function openCropper(src) {
+  showModal(`<div class="modal-header"><div><p class="eyebrow">Profile photo</p><h2>Crop your photo</h2><p>Drag to reposition and use the slider to zoom.</p></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body crop-body"><canvas id="cropCanvas" width="280" height="280" aria-label="Photo crop preview"></canvas><label class="field"><span>Zoom</span><input id="cropZoom" type="range" min="1" max="2.5" step="0.05" value="1"></label></div><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="saveCrop">Use photo</button></div>`, "modal crop-modal");
+  const image = new Image(); image.onload = () => {
+    const canvas = document.querySelector("#cropCanvas"); const ctx = canvas.getContext("2d");
+    cropState = { image, zoom: 1, x: 0, y: 0, dragX: 0, dragY: 0, dragging: false };
+    const dimensions = () => { const scale = Math.max(canvas.width / image.width, canvas.height / image.height) * cropState.zoom; return { width: image.width * scale, height: image.height * scale }; };
+    const clamp = () => { const size = dimensions(); cropState.x = Math.min(0, Math.max(canvas.width - size.width, cropState.x)); cropState.y = Math.min(0, Math.max(canvas.height - size.height, cropState.y)); };
+    const draw = () => { const size = dimensions(); clamp(); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, cropState.x, cropState.y, size.width, size.height); };
+    const size = dimensions(); cropState.x = (canvas.width - size.width) / 2; cropState.y = (canvas.height - size.height) / 2; draw();
+    document.querySelector("#cropZoom").addEventListener("input", (event) => { const before = dimensions(); const centerX = (canvas.width / 2 - cropState.x) / before.width; const centerY = (canvas.height / 2 - cropState.y) / before.height; cropState.zoom = Number(event.target.value); const after = dimensions(); cropState.x = canvas.width / 2 - centerX * after.width; cropState.y = canvas.height / 2 - centerY * after.height; draw(); });
+    canvas.addEventListener("pointerdown", (event) => { const rect = canvas.getBoundingClientRect(); cropState.dragging = true; cropState.dragX = event.clientX - rect.left - cropState.x; cropState.dragY = event.clientY - rect.top - cropState.y; canvas.setPointerCapture(event.pointerId); });
+    canvas.addEventListener("pointermove", (event) => { if (!cropState.dragging) return; const rect = canvas.getBoundingClientRect(); cropState.x = event.clientX - rect.left - cropState.dragX; cropState.y = event.clientY - rect.top - cropState.dragY; draw(); });
+    canvas.addEventListener("pointerup", () => { cropState.dragging = false; });
+    document.querySelector("#saveCrop").addEventListener("click", () => { const output = document.createElement("canvas"); output.width = 256; output.height = 256; output.getContext("2d").drawImage(canvas, 0, 0, 256, 256); state.profile.photo = output.toDataURL("image/jpeg", .88); save(); closeModal(true); toast("Profile photo updated."); renderShell(); });
+  }; image.src = src;
 }
 const cleanValue = (value) => String(value || "").trim();
 function rememberedChannels() {
@@ -231,29 +271,31 @@ function bindGenerator() {
 }
 function showModal(content, className = "modal") {
   overlay.className = "overlay"; overlay.innerHTML = `<section class="${className}" role="dialog" aria-modal="true">${content}</section>`;
-  overlay.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", closeModal));
+  overlay.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => closeModal()));
   overlay.onclick = (event) => { if (event.target === overlay) closeModal(); };
 }
-function closeModal() { overlay.className = "overlay hidden"; overlay.innerHTML = ""; }
+function closeModal(force = false) { if (!force && postDirty && !confirm("You have unsaved edits. Close without saving?")) return false; postDirty = false; overlay.className = "overlay hidden"; overlay.innerHTML = ""; return true; }
 function openPost(id) {
   selectedPostId = id; const post = findPost(id); if (!post) return;
+  postDirty = false;
+  if (![...post.channels, "Assets"].includes(activeReviewTab)) activeReviewTab = post.channels[0] || "Assets";
   const readiness = canSchedule(post);
   const totalAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.length, 0);
   const readyAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.filter((asset) => asset.status === "ready" && asset.url).length, 0);
   const content = `<div class="drawer-header"><div><p class="eyebrow">Post detail</p><h2>${esc(post.title)}</h2><div class="header-meta">${pill(post.contentStatus)}<span>${formatDate(post.date)} at ${esc(post.time || "–")}</span></div></div><button class="icon-button" data-close aria-label="Close">×</button></div>
-    <div class="drawer-body"><section class="review-intro"><div><h3>Channel review</h3><p>Review copy and every correctly sized asset before approval.</p></div><button class="button secondary" id="approveAll" ${post.channelDrafts.every((draft) => draft.status !== "Ready for Review") ? "disabled" : ""}>Approve all</button></section>
-    <div class="review-sections">${post.channelDrafts.map((draft) => reviewSection(post, draft)).join("")}</div>
-    <section class="all-assets"><div class="card-heading"><div><p class="eyebrow">Asset library</p><h3>All assets</h3><p>${readyAssets} of ${totalAssets} assets ready across ${post.channelDrafts.length} channels</p></div></div>
-      ${post.channelDrafts.map((draft) => `<div class="asset-group"><h4>${channelBadge(draft.channel)}</h4><div class="asset-grid compact-assets">${draft.assets.map((asset) => assetCard(post, draft, asset, false)).join("")}</div></div>`).join("")}</section>
+    <nav class="review-tabs" aria-label="Post detail sections">${post.channelDrafts.map((draft) => `<button class="${activeReviewTab === draft.channel ? "active" : ""}" data-review-tab="${draft.channel}" aria-label="${draft.channel}, ${draft.status}">${channelBadge(draft.channel)}<i class="tab-status ${statusClass(draft.status)}" title="${draft.status}"></i></button>`).join("")}<button class="${activeReviewTab === "Assets" ? "active" : ""}" data-review-tab="Assets"><span class="tab-asset-icon">▦</span><span>Assets</span><small>${readyAssets}/${totalAssets}</small></button></nav>
+    <div class="drawer-body"><section class="review-intro"><div><h3>Channel review</h3><p>Review each channel and every correctly sized asset before approval.</p></div><button class="button secondary" id="approveAll" ${post.channelDrafts.every((draft) => draft.status !== "Ready for Review") ? "disabled" : ""}>Approve all</button></section>
+    <div class="review-sections">${post.channelDrafts.map((draft) => reviewSection(post, draft, activeReviewTab === draft.channel)).join("")}</div>
+    <section class="all-assets ${activeReviewTab === "Assets" ? "" : "hidden"}" data-review-panel="Assets"><div class="card-heading"><div><p class="eyebrow">Asset library</p><h3>All assets</h3><p>${readyAssets} of ${totalAssets} assets ready across ${post.channelDrafts.length} channels</p></div></div>
+      ${post.channelDrafts.map((draft) => `<div class="asset-group"><h4>${channelBadge(draft.channel)}</h4><div class="asset-grid compact-assets">${draft.assets.map((asset) => assetCard(post, draft, asset)).join("")}</div></div>`).join("")}</section>
     </div>
-    <div class="drawer-footer"><div><strong>${readiness.ok ? "Ready to schedule" : "Scheduling blocked"}</strong><small>${readiness.reason}</small></div><div class="footer-actions"><button class="button danger ghost" id="deletePost">Delete</button>${post.contentStatus === "Scheduled" ? '<button class="button secondary" id="publishPost">Mark published</button>' : ""}<button class="button primary" id="schedulePost" ${!readiness.ok || post.contentStatus === "Scheduled" || post.contentStatus === "Published" ? "disabled" : ""}>Schedule</button></div></div>`;
+    <div class="drawer-footer"><div><strong id="editState">${readiness.ok ? "Ready to schedule" : "Scheduling blocked"}</strong><small>${readiness.reason}</small></div><div class="footer-actions"><button class="button danger ghost" id="deletePost">Delete</button><button class="button secondary hidden" id="savePostChanges">Save changes</button>${post.contentStatus === "Scheduled" ? '<button class="button secondary" id="publishPost">Mark published</button>' : ""}<button class="button primary" id="schedulePost" ${!readiness.ok || post.contentStatus === "Scheduled" || post.contentStatus === "Published" ? "disabled" : ""}>Schedule</button></div></div>`;
   showModal(content, "drawer");
   bindReview(post);
 }
-function reviewSection(post, draft) {
-  return `<section class="channel-review" data-review-channel="${draft.channel}"><div class="channel-review-heading"><h3>${channelBadge(draft.channel)}</h3>${pill(draft.status)}</div>
-    <label class="field"><span>Final caption</span><textarea rows="5" data-copy="caption" data-channel="${draft.channel}">${esc(draft.caption)}</textarea></label>
-    <div class="field-pair"><label class="field"><span>Hashtags</span><input data-copy="hashtags" data-channel="${draft.channel}" value="${esc(draft.hashtags)}"></label><label class="field"><span>Link</span><input type="url" data-copy="link" data-channel="${draft.channel}" value="${esc(draft.link)}" placeholder="https://"></label></div>
+function reviewSection(post, draft, active) {
+  const copyFields = draft.channel === "Blog" ? `<label class="field"><span>Article title</span><input data-copy="title" data-channel="Blog" value="${esc(draft.title)}"></label><label class="field"><span>Summary</span><textarea rows="3" data-copy="summary" data-channel="Blog">${esc(draft.summary)}</textarea></label><label class="field"><span>Full article body</span><textarea class="article-body" rows="14" data-copy="body" data-channel="Blog">${esc(draft.body)}</textarea></label><div class="field-pair"><label class="field"><span>SEO title</span><input data-copy="seoTitle" data-channel="Blog" value="${esc(draft.seoTitle)}"></label><label class="field"><span>Website link</span><input type="url" data-copy="link" data-channel="Blog" value="${esc(draft.link)}" placeholder="https://"></label></div><label class="field"><span>SEO description</span><textarea rows="3" maxlength="180" data-copy="seoDescription" data-channel="Blog">${esc(draft.seoDescription)}</textarea></label>` : `<label class="field"><span>Final caption</span><textarea rows="5" data-copy="caption" data-channel="${draft.channel}">${esc(draft.caption)}</textarea></label><div class="field-pair"><label class="field"><span>Hashtags</span><input data-copy="hashtags" data-channel="${draft.channel}" value="${esc(draft.hashtags)}"></label><label class="field"><span>Link</span><input type="url" data-copy="link" data-channel="${draft.channel}" value="${esc(draft.link)}" placeholder="https://"></label></div>`;
+  return `<section class="channel-review ${active ? "" : "hidden"}" data-review-panel="${draft.channel}" data-review-channel="${draft.channel}"><div class="channel-review-heading"><h3>${channelBadge(draft.channel)}</h3>${pill(draft.status)}</div>${copyFields}
     <div class="section-heading"><div><h4>Assets</h4><p>${draft.assets.length} correctly sized ${draft.assets.length === 1 ? "asset" : "assets"}</p></div></div><div class="asset-grid">${draft.assets.map((asset) => assetCard(post, draft, asset)).join("")}</div>
     <div class="channel-actions"><span>${draft.status === "Ready for Review" ? "Check copy and assets, then approve." : "This channel is approved."}</span><button class="button secondary approve-channel" data-channel="${draft.channel}" ${draft.status !== "Ready for Review" || draft.assets.some((asset) => asset.status !== "ready") ? "disabled" : ""}>${draft.status === "Ready for Review" ? "Approve channel" : "Approved"}</button></div></section>`;
 }
@@ -261,18 +303,22 @@ function assetCard(post, draft, asset, actions = true) {
   return `<article class="asset-card" data-asset-id="${asset.id}"><div class="asset-preview" style="aspect-ratio:${asset.width}/${asset.height}">${asset.url ? `<img src="${esc(asset.url)}" alt="">` : '<span>Asset missing</span>'}</div><div class="asset-info"><div><strong>${esc(asset.role)}</strong><small>${asset.width} × ${asset.height}px</small></div>${pill(asset.status === "ready" ? "Ready" : "Missing")}</div>${actions ? `<div class="asset-actions"><button data-asset-action="replace" data-channel="${draft.channel}" data-asset="${asset.id}">Replace</button><button data-asset-action="regenerate" data-channel="${draft.channel}" data-asset="${asset.id}">Regenerate</button><label>Upload<input type="file" accept="image/*,application/pdf" data-upload data-channel="${draft.channel}" data-asset="${asset.id}"></label><a href="${esc(asset.url || "#")}" download="${esc(asset.name)}" class="${asset.url ? "" : "disabled"}">Download</a></div>` : ""}</article>`;
 }
 function bindReview(post) {
-  document.querySelectorAll("[data-copy]").forEach((input) => input.addEventListener("change", () => { updateDraft(post.id, input.dataset.channel, { [input.dataset.copy]: input.value.trim() }); toast("Draft changes saved."); }));
-  document.querySelectorAll(".approve-channel").forEach((button) => button.addEventListener("click", () => { approveChannel(post.id, button.dataset.channel); toast(`${button.dataset.channel} approved.`); openPost(post.id); }));
-  document.querySelector("#approveAll")?.addEventListener("click", () => { approveAll(post.id); toast("All asset-ready channels approved."); openPost(post.id); });
-  document.querySelectorAll('[data-asset-action="regenerate"]').forEach((button) => button.addEventListener("click", () => { updateAsset(post.id, button.dataset.channel, button.dataset.asset, { url: `/demo-ai/${Math.random() > .5 ? "team-culture-reel-cover.jpg" : "consistency-carousel-cover.jpg"}`, status: "ready" }); toast("Asset regenerated."); openPost(post.id); }));
+  const saveEdits = () => { const changes = {}; document.querySelectorAll("[data-copy]").forEach((input) => { const draft = post.channelDrafts.find((item) => item.channel === input.dataset.channel); const value = input.value.trim(); if (value !== String(draft?.[input.dataset.copy] || "")) (changes[input.dataset.channel] ||= {})[input.dataset.copy] = value; }); Object.entries(changes).forEach(([channel, values]) => updateDraft(post.id, channel, values)); postDirty = false; return true; };
+  const saveAndRefresh = (message = "Draft changes saved.") => { if (postDirty) saveEdits(); toast(message); openPost(post.id); };
+  document.querySelectorAll("[data-review-tab]").forEach((button) => button.addEventListener("click", () => { activeReviewTab = button.dataset.reviewTab; document.querySelectorAll("[data-review-tab]").forEach((tab) => tab.classList.toggle("active", tab === button)); document.querySelectorAll("[data-review-panel]").forEach((panel) => panel.classList.toggle("hidden", panel.dataset.reviewPanel !== activeReviewTab)); }));
+  document.querySelectorAll("[data-copy]").forEach((input) => input.addEventListener("input", () => { postDirty = true; document.querySelector("#savePostChanges").classList.remove("hidden"); document.querySelector("#editState").textContent = "Unsaved edits"; }));
+  document.querySelector("#savePostChanges")?.addEventListener("click", () => saveAndRefresh());
+  document.querySelectorAll(".approve-channel").forEach((button) => button.addEventListener("click", () => { if (postDirty) saveEdits(); approveChannel(post.id, button.dataset.channel); toast(`${button.dataset.channel} approved.`); openPost(post.id); }));
+  document.querySelector("#approveAll")?.addEventListener("click", () => { if (postDirty) saveEdits(); approveAll(post.id); toast("All asset-ready channels approved."); openPost(post.id); });
+  document.querySelectorAll('[data-asset-action="regenerate"]').forEach((button) => button.addEventListener("click", () => { if (postDirty) saveEdits(); updateAsset(post.id, button.dataset.channel, button.dataset.asset, { url: `/demo-ai/${Math.random() > .5 ? "team-culture-reel-cover.jpg" : "consistency-carousel-cover.jpg"}`, status: "ready" }); toast("Asset regenerated."); openPost(post.id); }));
   document.querySelectorAll('[data-asset-action="replace"]').forEach((button) => button.addEventListener("click", () => button.closest(".asset-card").querySelector("[data-upload]").click()));
   document.querySelectorAll("[data-upload]").forEach((input) => input.addEventListener("change", () => {
     const file = input.files[0]; if (!file) return; const reader = new FileReader();
-    reader.onload = () => { updateAsset(post.id, input.dataset.channel, input.dataset.asset, { url: reader.result, name: file.name, status: "ready" }); toast("Asset uploaded."); openPost(post.id); }; reader.readAsDataURL(file);
+    reader.onload = () => { if (postDirty) saveEdits(); updateAsset(post.id, input.dataset.channel, input.dataset.asset, { url: reader.result, name: file.name, status: "ready" }); toast("Asset uploaded."); openPost(post.id); }; reader.readAsDataURL(file);
   }));
-  document.querySelector("#schedulePost")?.addEventListener("click", () => { const result = schedulePost(post.id); if (!result.ok) return toast(result.reason, "error"); toast("Post scheduled successfully."); openPost(post.id); });
+  document.querySelector("#schedulePost")?.addEventListener("click", () => { if (postDirty) saveEdits(); const result = schedulePost(post.id); if (!result.ok) return toast(result.reason, "error"); toast("Post scheduled successfully."); openPost(post.id); });
   document.querySelector("#publishPost")?.addEventListener("click", () => { publishPost(post.id); toast("Post marked as published."); openPost(post.id); });
-  document.querySelector("#deletePost")?.addEventListener("click", () => { if (!confirm("Delete this post? This cannot be undone.")) return; deletePost(post.id); closeModal(); renderRoute(); toast("Post deleted."); });
+  document.querySelector("#deletePost")?.addEventListener("click", () => { if (!confirm(`Delete “${post.title}”? This cannot be undone.`)) return; deletePost(post.id); postDirty = false; closeModal(true); renderRoute(); toast("Post deleted."); });
 }
 function bindPostOpen() { document.querySelectorAll("[data-open-post]").forEach((button) => button.addEventListener("click", () => openPost(button.dataset.openPost))); }
 function bindCommon() {
@@ -281,4 +327,5 @@ function bindCommon() {
   bindPostOpen();
 }
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !overlay.classList.contains("hidden")) closeModal(); });
+window.addEventListener("beforeunload", (event) => { if (!postDirty) return; event.preventDefault(); event.returnValue = ""; });
 if (localStorage.getItem(SESSION_KEY) === "active") renderShell(); else renderLogin();
