@@ -147,7 +147,7 @@ export function publishPost(id) {
   const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post;
 }
 export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
-export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.2.0", exportedAt: nowIso(), data: state }, null, 2); }
+export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.2.1", exportedAt: nowIso(), data: state }, null, 2); }
 export function restoreBackup(text) {
   const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state;
 }

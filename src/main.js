@@ -50,7 +50,7 @@ function renderLogin() {
 function renderShell() {
   const collapsed = localStorage.getItem(UI_KEY) === "collapsed";
   app.innerHTML = `<div class="app-shell ${collapsed ? "sidebar-collapsed" : ""}">
-    <aside class="sidebar" id="sidebar"><div class="brand"><img src="/brand/wave-momentum-mark-light.svg" alt=""><strong>wave</strong><button class="sidebar-toggle" id="sidebarToggle" aria-label="${collapsed ? "Expand" : "Collapse"} sidebar" title="${collapsed ? "Expand" : "Collapse"} sidebar">${collapsed ? "›" : "‹"}</button></div>
+    <aside class="sidebar" id="sidebar"><div class="brand"><img src="/brand/wave-momentum-mark-light.svg" alt=""><strong>wave</strong><button class="sidebar-toggle" id="sidebarToggle" aria-label="${collapsed ? "Expand" : "Collapse"} sidebar" title="${collapsed ? "Expand" : "Collapse"} sidebar">${collapsed ? "›" : "‹"}</button><button class="mobile-nav-close" id="mobileNavClose" aria-label="Close navigation">×</button></div>
       <nav class="side-nav" aria-label="Main navigation">${["Overview", "Posts", "Calendar", "Settings"].map((name) => `<button data-route="${name}" aria-label="${name}" title="${name}" class="${route === name ? "active" : ""}">${routeIcon(name)}<span>${name}</span></button>`).join("")}</nav>
       <button class="profile-mini" data-route="Settings" aria-label="Open profile settings">${avatar()}<div><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></div></button>
     </aside>
@@ -59,6 +59,7 @@ function renderShell() {
   document.querySelectorAll("[data-route]").forEach((button) => button.addEventListener("click", () => { route = button.dataset.route; closeMobileNav(); renderShell(); }));
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", openGenerator));
   document.querySelector("#menuButton").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("mobile-open"));
+  document.querySelector("#mobileNavClose").addEventListener("click", closeMobileNav);
   document.querySelector("#sidebarToggle").addEventListener("click", () => { localStorage.setItem(UI_KEY, collapsed ? "expanded" : "collapsed"); renderShell(); });
   renderRoute();
 }

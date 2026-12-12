@@ -16,6 +16,18 @@ const draft = (channel, status = "Ready for Review") => ({ channel, status });
 const post = (id, title, date, channels, status = "Ready for Review", updatedAt = new Date().toISOString()) => ({ id, title, topic: title, date, time: "10:00", channels, channelDrafts: channels.map((channel) => draft(channel, status)), updatedAt });
 async function go(page, name, mobile = false) { if (mobile) await page.getByRole("button", { name: "Open navigation" }).click(); await page.getByRole("button", { name, exact: true }).click(); }
 
+test("login handles empty and long names without overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator("#loginName").fill("");
+  expect(await page.locator("#loginForm").evaluate((form) => form.checkValidity())).toBe(false);
+  await page.locator("#loginName").fill("L".repeat(500));
+  await page.getByRole("button", { name: "Continue" }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test("all post and calendar filters apply, validate and clear", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const today = shifted(0); const tomorrow = shifted(1); const later = shifted(5);
@@ -111,6 +123,62 @@ test("sidebar, generator and profile controls handle empty, invalid and long val
   await page.getByRole("button", { name: "Integrations", exact: true }).click(); await expect(page.getByText("Blog", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Connect" }).last()).toBeDisabled();
   await page.getByRole("button", { name: "Notifications", exact: true }).click(); const reviewToggle = page.locator('[data-notification="notificationReviews"]'); await reviewToggle.uncheck(); expect(await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).settings.notificationReviews)).toBe(false);
   await page.getByRole("button", { name: "My Profile", exact: true }).click(); await page.getByRole("button", { name: "Remove photo" }).click(); await expect(page.locator(".header-profile img.avatar")).toHaveCount(0);
+});
+
+test("mobile navigation, settings tabs and data controls stay usable without clipping", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page);
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.locator("#sidebar")).toHaveClass(/mobile-open/);
+  await expect(page.getByRole("button", { name: "Close navigation" })).toBeVisible();
+  await page.getByRole("button", { name: "Close navigation" }).click();
+  await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
+
+  await go(page, "Settings", true);
+  for (const name of ["My Profile", "Integrations", "Notifications", "Data Management"]) {
+    const tab = page.getByRole("button", { name, exact: true });
+    await tab.click();
+    const box = await tab.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^wave-backup-.*\.json$/);
+  await page.locator("#restoreData").setInputFiles({ name: "broken.json", mimeType: "application/json", buffer: Buffer.from("not json") });
+  await expect(page.locator(".toast.error")).toContainText("could not be restored");
+  const backup = JSON.stringify({ app: "wave", data: { schemaVersion: 13, profile: { name: "Restored User", email: "restore@example.com", role: "Editor" }, settings: { notificationReviews: true, notificationPublishing: false }, activities: [] } });
+  await page.locator("#restoreData").setInputFiles({ name: "wave.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+  await expect(page.locator(".header-profile")).toContainText("Restored User");
+});
+
+test("collapsed sidebar and mobile review tabs meet control sizing and viewport bounds", async ({ page }) => {
+  await start(page);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  const toggle = await page.getByRole("button", { name: "Expand sidebar" }).boundingBox();
+  expect(toggle.width).toBeGreaterThanOrEqual(44);
+  expect(toggle.height).toBeGreaterThanOrEqual(44);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /Generate posts/ }).click();
+  await page.locator("#postTopic").fill(topic);
+  await page.getByRole("button", { name: "Select all" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Generate drafts" }).click();
+  await expect(page.locator(".toast")).toBeVisible();
+  const toastBox = await page.locator(".toast").boundingBox();
+  const scheduleBox = await page.getByRole("button", { name: "Schedule", exact: true }).boundingBox();
+  expect(toastBox.y).toBeGreaterThanOrEqual(scheduleBox.y + scheduleBox.height);
+  for (const tab of await page.locator(".review-tabs button").all()) {
+    const box = await tab.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await tab.click();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
 test("tabbed review, asset actions, edit warnings, approval, scheduling and deletion work", async ({ page }) => {
