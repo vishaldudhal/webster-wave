@@ -1,156 +1,175 @@
 import { expect, test } from "@playwright/test";
 
-const tomorrow = () => {
-  const date = new Date(); date.setDate(date.getDate() + 1);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-async function start(page) {
-  await page.addInitScript(() => localStorage.setItem("webster.wave.session.v1", "active"));
+const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const shifted = (days) => { const date = new Date(); date.setDate(date.getDate() + days); return iso(date); };
+const topic = "Why growing businesses lose customers to digital friction";
+const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#255c44"/></svg>') };
+
+async function start(page, activities = [], settings = {}) {
+  await page.addInitScript(({ activities, settings }) => {
+    localStorage.setItem("webster.wave.session.v1", "active");
+    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 14, profile: { name: "Control QA", email: "qa@webster.co.in", role: "Content Lead" }, settings: { notificationReviews: true, notificationPublishing: true, ...settings }, activities }));
+  }, { activities, settings });
   await page.goto("/");
 }
-async function generate(page, channels = ["LinkedIn", "Instagram"]) {
+const oldPost = (id, title, date, channels, status = "Ready for Review") => ({ id, kind: "content", title, topic: title, date, time: "10:00", channels, channelDrafts: channels.map((channel) => ({ channel, status })) });
+async function generate(page, channels = { LinkedIn: "Carousel", Instagram: "Carousel" }) {
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
-  await page.locator("#postTopic").fill("Why your WooCommerce checkout loses sales");
-  for (const channel of channels) await page.locator(`[data-channel="${channel}"]`).click();
+  await page.locator("#postTopic").fill(topic);
+  for (const [channel, format] of Object.entries(channels)) {
+    await page.locator(`[data-channel="${channel}"]`).click();
+    await page.locator(`[data-format="${channel}"]`).selectOption(format);
+  }
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.locator("#publishDate").fill(tomorrow());
+  await page.locator("#publishDate").fill(shifted(1));
   await page.locator("#publishTime").fill("10:00");
   await page.getByRole("button", { name: "Generate drafts" }).click();
-  await expect(page.getByRole("heading", { name: "Why your WooCommerce checkout loses sales" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to posts" })).toBeVisible();
 }
 
-test("social-only migration removes BD, demo and test records", async ({ page }) => {
+test("schema migration preserves real posts and adds refinement defaults", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("webster.wave.session.v1", "active");
-    localStorage.setItem("growth30.planner.v1", JSON.stringify({
-      schemaVersion: 11, profile: { name: "Vishal", role: "Business Development" },
-      activities: [
-        { id: "bd", title: "Call prospect", kind: "activity", vertical: "Direct Outreach" },
-        { id: "wave-demo-one", title: "Demo", kind: "content", vertical: "Marketing", publicationTargets: [{ channel: "LinkedIn" }] },
-        { id: "test-post-one", title: "Test", kind: "content", vertical: "Marketing", publicationTargets: [{ channel: "X" }] },
-        { id: "real", title: "Real social post", kind: "content", vertical: "Marketing", publicationTargets: [{ channel: "LinkedIn", status: "Ready for Review" }] },
-      ],
-    }));
+    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 13, profile: { name: "Vishal", role: "Business Development" }, activities: [
+      { id: "bd", title: "Call prospect", kind: "activity" },
+      { id: "wave-demo-one", title: "Demo", kind: "content", channels: ["X"] },
+      { id: "real", kind: "content", title: "Real social post", topic: "Real social post", date: "2027-01-01", time: "10:00", channels: ["LinkedIn"], channelDrafts: [{ channel: "LinkedIn", status: "Ready for Review" }] },
+    ] }));
   });
   await page.goto("/");
-  await expect(page.locator(".side-nav button")).toHaveCount(4);
-  for (const name of ["Overview", "Posts", "Calendar", "Settings"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(page.getByText("Business Development", { exact: false })).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(13);
+  expect(stored.schemaVersion).toBe(14);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.profile.role).toBe("Social Media Manager");
+  expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
+  expect(stored.settings.notificationSuccess).toBe(true);
 });
 
-test("generator validates the idea, remembers channels and creates all assets", async ({ page }) => {
+test("overview metrics filter posts and quick actions remain compact", async ({ page }) => {
+  await start(page, [oldPost("review", "Review this complete title without truncation", shifted(1), ["LinkedIn"]), oldPost("approved", "Approved post", shifted(2), ["Instagram"], "Approved")]);
+  await expect(page.getByRole("button", { name: /Waiting for review 1/ })).toBeVisible();
+  await page.getByRole("button", { name: /Waiting for review 1/ }).click();
+  await expect(page.locator('[data-filter-key="status"]')).toHaveValue("Ready for Review");
+  await expect(page.locator("#resultCount")).toHaveText("1 post");
+  await expect(page.getByText("Review this complete title without truncation", { exact: true })).toBeVisible();
+  await page.locator(".quick-menu summary").click();
+  await page.getByRole("button", { name: "Duplicate" }).click();
+  await expect(page.getByRole("heading", { name: /copy/ })).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
+  expect(stored.activities).toHaveLength(3);
+});
+
+test("two-step generator exposes relevant formats, timezone and reference upload", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
   await expect(page.getByRole("heading", { name: "Idea" })).toBeVisible();
-  const next = page.getByRole("button", { name: "Continue" });
-  await expect(next).toBeDisabled();
-  await page.locator("#postTopic").fill("Short");
-  await expect(page.getByText(/more characters/)).toBeVisible();
-  await page.getByRole("button", { name: "Why your WooCommerce checkout loses sales", exact: true }).click();
+  await page.locator("#postTopic").fill(topic);
   await page.locator('[data-channel="LinkedIn"]').click();
-  await page.locator('[data-channel="Instagram"]').click();
-  await expect(next).toBeEnabled();
-  await next.click();
-  await expect(page.getByRole("heading", { name: "Timing & details" })).toBeVisible();
-  await page.locator("#publishDate").fill(tomorrow());
-  await page.locator("#publishTime").fill("10:00");
+  await expect(page.locator('[data-format="LinkedIn"]')).toBeVisible();
+  await page.locator('[data-format="LinkedIn"]').selectOption("Document");
+  await page.locator('[data-channel="Blog"]').click();
+  await expect(page.locator('[data-format="Blog"]')).toHaveValue("Article");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(/Publishing timezone:/)).toBeVisible();
+  await page.locator("#referenceFiles").setInputFiles({ name: "brief.txt", mimeType: "text/plain", buffer: Buffer.from("brief") });
+  await expect(page.locator("#referenceFileList")).toContainText("brief.txt");
   await page.getByRole("button", { name: "Generate drafts" }).click();
-  await expect(page.locator('[data-review-channel="LinkedIn"] .asset-card')).toHaveCount(3);
-  await expect(page.locator('[data-review-channel="Instagram"] .asset-card')).toHaveCount(3);
-  await page.getByRole("button", { name: /Assets/ }).click();
-  await expect(page.getByText("6 of 6 assets ready")).toBeVisible();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("webster.wave.lastChannels.v1")))).toEqual(["LinkedIn", "Instagram"]);
+  await page.locator('[data-review-tab="Assets"]').click();
+  await expect(page.locator('[data-review-panel="Assets"] .asset-group').nth(0).locator(".asset-card")).toHaveCount(4);
+  await expect(page.locator('[data-review-panel="Assets"] .asset-group').nth(1).locator(".asset-card")).toHaveCount(3);
 });
 
-test("per-channel approval blocks then enables scheduling", async ({ page }) => {
+test("dedicated editor handles previews, independent approval, scheduling and asset deletion", async ({ page }) => {
   await start(page); await generate(page);
-  await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
-  await expect(page.getByText("Approve every selected channel before scheduling.")).toBeVisible();
+  await expect(page.locator(".platform-preview.linkedin")).toBeVisible();
+  await page.getByRole("button", { name: "Next slide" }).click();
+  await expect(page.locator(".platform-preview.linkedin .preview-media small")).toHaveText("2/4");
   await page.getByRole("button", { name: "Approve all" }).click();
-  await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Schedule", exact: true }).click();
-  await expect(page.locator(".drawer-header .status-pill")).toHaveText("Scheduled");
-  await expect(page.getByRole("button", { name: "Mark published" })).toBeVisible();
-});
-
-test("blog generation includes structured article fields, images and tabbed review", async ({ page }) => {
-  await start(page); await generate(page, ["Blog"]);
-  await expect(page.locator(".review-tabs button")).toHaveCount(2);
-  await expect(page.locator('[data-review-tab="Blog"]')).toBeVisible();
-  for (const label of ["Article title", "Summary", "Full article body", "SEO title", "SEO description"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
-  await expect(page.locator('[data-review-channel="Blog"] .asset-card')).toHaveCount(3);
-  await expect(page.locator('[data-review-channel="Blog"] .asset-info strong').nth(0)).toHaveText("Hero image");
-  await page.getByRole("button", { name: /Assets/ }).click();
-  await expect(page.getByText("3 of 3 assets ready")).toBeVisible();
-  await expect(page.locator('[data-review-panel="Assets"] .asset-actions')).toHaveCount(3);
-});
-
-test("sidebar, editable profile, filters and safety prompts work", async ({ page }) => {
-  await start(page);
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(page.locator(".app-shell")).toHaveClass(/sidebar-collapsed/);
-  expect(await page.evaluate(() => localStorage.getItem("webster.wave.ui.v1"))).toBe("collapsed");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.locator("#profilePhotoInput").setInputFiles({ name: "profile.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#255c44"/><circle cx="200" cy="150" r="80" fill="#edf3ee"/></svg>') });
-  await expect(page.getByRole("heading", { name: "Crop your photo" })).toBeVisible();
-  await page.getByRole("button", { name: "Use photo" }).click();
-  await expect(page.locator(".header-profile img.avatar")).toBeVisible();
-  await page.locator('[name="name"]').fill("Vishal Wave");
-  await page.locator('[name="role"]').fill("Content Lead");
-  await page.getByRole("button", { name: "Save profile" }).click();
-  await expect(page.locator(".header-profile")).toContainText("Vishal Wave");
-  await page.getByRole("button", { name: "Posts", exact: true }).click();
-  for (const label of ["Date range", "Channel", "Status", "Post type", "Sort by"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
-  await generate(page, ["Blog"]);
-  await page.getByRole("button", { name: "Close" }).click();
-  await page.locator('[data-filter-key="channel"]').selectOption("Blog");
-  await expect(page.locator("#resultCount")).toHaveText("1 post");
-  await page.locator('[data-filter-key="type"]').selectOption("Blog");
-  await expect(page.locator("#resultCount")).toHaveText("1 post");
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.locator("[data-open-post]").click();
-  await page.locator('[data-copy="title"]').fill("An edited blog title");
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("heading", { name: "Why your WooCommerce checkout loses sales" })).toBeVisible();
+  await page.locator('[data-review-tab="Instagram"]').click();
+  await page.locator('.schedule-channel[data-channel="Instagram"]').click();
+  let stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0]);
+  expect(stored.channelDrafts.find((draft) => draft.channel === "Instagram").status).toBe("Scheduled");
+  expect(stored.channelDrafts.find((draft) => draft.channel === "LinkedIn").status).toBe("Approved");
+  await page.locator('[data-review-tab="LinkedIn"]').click();
+  await page.locator('[data-copy="caption"][data-channel="LinkedIn"]').fill("A sharper, edited LinkedIn caption.");
   await page.getByRole("button", { name: "Save changes" }).click();
+  stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0]);
+  expect(stored.channelDrafts.find((draft) => draft.channel === "LinkedIn").status).toBe("Ready for Review");
+  const before = stored.channelDrafts.find((draft) => draft.channel === "LinkedIn").assets.length;
+  await page.locator('[data-review-tab="Assets"]').click();
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Delete" }).click();
-  await expect(page.locator(".drawer")).toHaveCount(0);
+  await page.locator('[data-review-panel="Assets"] [data-asset-action="delete"]').first().click();
+  stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0]);
+  expect(stored.channelDrafts.find((draft) => draft.channel === "LinkedIn").assets).toHaveLength(before - 1);
 });
 
-test("overview, calendar and settings expose the requested states", async ({ page }) => {
-  await start(page);
-  for (const label of ["Waiting for review", "Approved", "Scheduled this week", "Published this month"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
-  await expect(page.getByText("Nothing scheduled yet")).toBeVisible();
-  await expect(page.getByText("Everything is on track")).toBeVisible();
+test("caption and creative regeneration are independent and uploads still work", async ({ page }) => {
+  await start(page); await generate(page, { Instagram: "Feed image" });
+  const original = await page.locator('[data-copy="caption"]').inputValue();
+  await page.getByRole("button", { name: "Regenerate caption" }).click();
+  await expect(page.locator('[data-copy="caption"]')).toHaveValue(original);
+  await page.getByRole("button", { name: "Regenerate creative" }).click();
+  await expect(page.locator(".toast")).toContainText("creatives regenerated");
+  await page.locator('[data-review-tab="Assets"]').click();
+  const fileChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace" }).click();
+  await (await fileChooser).setFiles(imageFile);
+  await expect(page.locator(".toast")).toContainText("Asset uploaded");
+});
+
+test("blog generation includes the full article and SEO package", async ({ page }) => {
+  await start(page); await generate(page, { Blog: "Article" });
+  for (const label of ["Article title", "Summary", "Full article body", "SEO title", "Slug", "Meta description"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
+  expect((await page.locator('[data-copy="body"]').inputValue()).length).toBeGreaterThan(1000);
+  await page.locator('[data-review-tab="Assets"]').click();
+  await expect(page.locator('[data-review-panel="Assets"] .asset-card')).toHaveCount(3);
+  await expect(page.locator('[data-review-panel="Assets"] .asset-info strong').first()).toHaveText("Featured image");
+});
+
+test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {
+  const today = shifted(1);
+  await start(page, [oldPost("scheduled", "Complete scheduled post title", today, ["LinkedIn", "Instagram"], "Scheduled")]);
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
-  await expect(page.locator(".calendar-grid")).toBeVisible();
-  await expect(page.locator(".calendar-cell")).toHaveCount(42);
-  await expect(page.locator('[data-filter-key="preset"]')).toBeVisible();
+  await expect(page.getByText("Plan, track and manage your publishing schedule.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Today" })).toBeVisible();
+  await page.locator(`[data-day="${today}"]`).click();
+  await expect(page.getByText("Complete scheduled post title", { exact: true })).toBeVisible();
+  await expect(page.getByText(/10:00 · Scheduled/)).toBeVisible();
+  await page.getByRole("button", { name: "Generate post for this date" }).click();
+  await page.locator("#postTopic").fill(topic);
+  await page.locator('[data-channel="X"]').click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator("#publishDate")).toHaveValue(today);
+});
+
+test("settings use toggles, show honest connection details and apply brand guidelines", async ({ page }) => {
+  await start(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.locator(".settings-nav button")).toHaveCount(4);
-  for (const label of ["My Profile", "Integrations", "Notifications", "Data Management"]) await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
-  await expect(page.getByText("Post Defaults", { exact: false })).toHaveCount(0);
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await expect(page.getByText("No account connected").first()).toBeVisible();
+  await expect(page.getByText("WAVE does not simulate publishing.")).toBeVisible();
+  await page.getByRole("button", { name: "Notifications", exact: true }).click();
+  await expect(page.locator(".switch")).toHaveCount(4);
+  await page.locator('[data-notification="notificationFailure"]').uncheck();
+  await page.getByRole("button", { name: "Brand Guidelines", exact: true }).click();
+  await page.locator('[name="callsToAction"]').fill("Book a focused digital systems review with Webster Solutions");
+  await page.getByRole("button", { name: "Save guidelines" }).click();
+  await generate(page, { LinkedIn: "Text post" });
+  await expect(page.locator('[data-copy="caption"]')).toContainText("Book a focused digital systems review");
 });
 
 for (const width of [1440, 1024, 768, 390]) {
-  test(`layout has no horizontal overflow at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await start(page);
+  test(`refined routes and editor have no horizontal overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 }); await start(page, [oldPost("post", topic, shifted(1), ["LinkedIn", "Instagram"])]);
     for (const route of ["Overview", "Posts", "Calendar", "Settings"]) {
       if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
       await page.getByRole("button", { name: route, exact: true }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     }
-    await page.getByRole("button", { name: /Generate posts/ }).first().click();
-    const box = await page.locator(".generator-modal").boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
+    await page.getByRole("button", { name: "Posts", exact: true }).click();
+    await page.locator("[data-open-post]").click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(page.locator(".editor-workspace:not(.hidden)")).toBeVisible();
   });
 }

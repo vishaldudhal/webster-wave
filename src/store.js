@@ -1,153 +1,99 @@
-import { DEFAULT_OWNER, MARKETING_CHANNELS, STORAGE_KEY } from "./config.js";
+import { DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const clean = (value) => String(value ?? "").trim();
 const nowIso = () => new Date().toISOString();
-const visualA = "/demo-ai/consistency-carousel-cover.jpg";
-const visualB = "/demo-ai/team-culture-reel-cover.jpg";
-const specs = {
-  LinkedIn: { count: 3, width: 1080, height: 1080, label: "PDF page" },
-  Instagram: { count: 3, width: 1080, height: 1350, label: "Carousel slide" },
-  Facebook: { count: 1, width: 1200, height: 630, label: "Post image" },
-  X: { count: 1, width: 1600, height: 900, label: "Post image" },
-  Blog: { count: 3, width: 1600, height: 900, label: "Inline image" },
+const xml = (value) => clean(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[char]));
+const slugify = (value) => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+export const DEFAULT_BRAND_GUIDELINES = {
+  company: "Webster Solutions is a digital solutions partner helping growing businesses build clear, reliable and commercially useful digital experiences.",
+  services: "Website design and development, e-commerce, custom software, business automation, digital strategy and ongoing technology support.",
+  audience: "Founders, business owners and growth teams at small and mid-sized businesses that need practical digital systems and measurable progress.",
+  voice: "Clear, confident, practical and human. Use plain English, specific insight and a calm expert tone. Avoid hype, jargon and generic claims.",
+  visualIdentity: "Forest green #255C44, sage #9DB8A4, warm ivory #F7F6F0, Poppins typography and the approved WAVE/Webster logo system.",
+  references: "Use real business problems, useful frameworks, grounded examples and clean editorial visuals. Avoid stock-photo clichés and decorative imagery without a content purpose.",
+  callsToAction: "Invite readers to assess their current system, start a practical conversation or contact Webster Solutions for a focused digital improvement plan.",
 };
 
-function assetsFor(channel, saved = []) {
-  const spec = specs[channel];
-  if (!spec) return [];
-  return Array.from({ length: spec.count }, (_, index) => {
-    const old = saved[index] || {};
-    return {
-      id: old.id || uid(), role: old.role || (channel === "Blog" && index === 0 ? "Hero image" : `${spec.label} ${channel === "Blog" ? index : index + 1}`),
-      width: Number(old.width) || spec.width, height: Number(old.height) || spec.height,
-      type: channel === "LinkedIn" ? "pdf-page" : "image",
-      url: old.status === "missing" ? clean(old.url) : clean(old.url) || (index % 2 ? visualB : visualA),
-      status: old.status === "missing" ? "missing" : "ready",
-      name: clean(old.name) || `${channel.toLowerCase()}-${index + 1}.jpg`,
-    };
-  });
+const formatSpec = (channel, format) => {
+  if (channel === "Blog") return { count: 3, width: 1600, height: 900, label: "Inline image" };
+  if (["Text post", "Thread"].includes(format)) return { count: 0, width: 0, height: 0, label: "" };
+  if (channel === "LinkedIn") return { count: ["Carousel", "Document"].includes(format) ? 4 : 1, width: 1080, height: 1080, label: format === "Document" ? "PDF page" : "Carousel slide" };
+  if (channel === "Instagram") return { count: format === "Carousel" ? 4 : 1, width: 1080, height: ["Story", "Reel"].includes(format) ? 1920 : 1350, label: format === "Carousel" ? "Carousel slide" : `${format} creative` };
+  if (channel === "Facebook") return { count: format === "Carousel" ? 3 : 1, width: format === "Reel" ? 1080 : 1200, height: format === "Reel" ? 1920 : 630, label: format === "Carousel" ? "Carousel card" : `${format} creative` };
+  return { count: 1, width: 1600, height: 900, label: "Post image" };
+};
+
+function generatedVisual(topic, channel, index, width, height, revision = 0) {
+  const palettes = [["#163a2c", "#9db8a4"], ["#255c44", "#dce9df"], ["#354f43", "#f0d8a8"], ["#20372e", "#b6cbb9"]];
+  const [background, accent] = palettes[(index + revision) % palettes.length];
+  const words = clean(topic).split(/\s+/); const headline = words.slice(0, 7).join(" "); const remainder = words.slice(7, 13).join(" ");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${background}"/><circle cx="${width * .87}" cy="${height * .14}" r="${Math.min(width, height) * .19}" fill="${accent}" opacity=".24"/><path d="M0 ${height * .82} Q ${width * .3} ${height * .65} ${width * .55} ${height * .84} T ${width} ${height * .72} V ${height} H0Z" fill="${accent}" opacity=".2"/><text x="${width * .08}" y="${height * .13}" font-family="Arial,sans-serif" font-size="${Math.max(24, width * .025)}" font-weight="700" fill="${accent}">WEBSTER SOLUTIONS · ${xml(channel.toUpperCase())}</text><text x="${width * .08}" y="${height * .43}" font-family="Arial,sans-serif" font-size="${Math.max(46, width * .057)}" font-weight="700" fill="#fff"><tspan x="${width * .08}">${xml(headline)}</tspan>${remainder ? `<tspan x="${width * .08}" dy="1.15em">${xml(remainder)}</tspan>` : ""}</text><text x="${width * .08}" y="${height * .9}" font-family="Arial,sans-serif" font-size="${Math.max(24, width * .027)}" fill="#fff" opacity=".86">${index ? `Insight ${index + 1}` : "Practical digital progress"}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
-function splitCopy(text = "") {
-  const hashtags = (String(text).match(/#[\w-]+/g) || []).join(" ");
-  return { caption: String(text).replace(/(?:\s*#[\w-]+)+\s*$/g, "").trim(), hashtags };
+function assetsFor(channel, format, post, saved = []) {
+  if (saved.length) return saved.map((asset) => ({ ...asset, id: asset.id || uid(), status: asset.url ? (asset.status || "ready") : "missing" }));
+  const spec = formatSpec(channel, format);
+  return Array.from({ length: spec.count }, (_, index) => ({ id: uid(), role: channel === "Blog" && index === 0 ? "Featured image" : `${spec.label} ${channel === "Blog" ? index : index + 1}`, width: spec.width, height: spec.height, type: channel === "LinkedIn" && format === "Document" ? "pdf-page" : "image", url: generatedVisual(post.topic || post.title, channel, index, spec.width, spec.height), status: "ready", name: `${slugify(post.topic || post.title) || "wave"}-${channel.toLowerCase()}-${index + 1}.svg` }));
 }
-function draftFor(channel, post, saved = {}) {
-  const oldCopy = (post.contentOutput?.platformCopy || []).find((item) => item.channel === channel)?.text || "";
-  const parts = splitCopy(oldCopy);
-  const topic = post.topic || post.title;
-  const base = {
-    channel,
-    caption: clean(saved.caption) || parts.caption || `${topic}\n\nA practical perspective from Webster Solutions, created to help teams turn better ideas into consistent progress.`,
-    hashtags: clean(saved.hashtags) || parts.hashtags || `#WebsterSolutions #${channel.replace(/\W/g, "")} #DigitalGrowth`,
-    link: clean(saved.link),
-    status: ["Approved", "Scheduled", "Published"].includes(saved.status) ? saved.status : "Ready for Review",
-    assets: assetsFor(channel, saved.assets || (post.contentOutput?.assets || []).filter((asset) => clean(asset.channel).includes(channel))),
-  };
-  if (channel === "Blog") Object.assign(base, {
-    title: clean(saved.title) || topic,
-    summary: clean(saved.summary) || `A practical guide to ${String(topic).toLowerCase()}, with clear ideas teams can put into action.`,
-    body: clean(saved.body) || `${topic}\n\nThe strongest digital experiences begin with a clear understanding of what customers need and where friction appears. This article explores the practical signals to look for, the decisions that matter most, and how to turn insight into measurable progress.\n\nStart with the customer journey\n\nMap the current experience from first touch to completed action. Look for unclear choices, unnecessary steps, and moments where confidence drops. Small points of friction often compound into lost attention and lost revenue.\n\nBuild a focused improvement plan\n\nPrioritise the changes that make the journey simpler, faster, and easier to trust. Test one meaningful improvement at a time, measure the result, and use what you learn to guide the next release.\n\nConsistency creates momentum\n\nSustainable growth comes from a repeatable cycle of observation, improvement, and measurement. The goal is not a one-time fix, but a system that keeps getting better.`,
-    seoTitle: clean(saved.seoTitle) || `${topic} | Webster Solutions`,
-    seoDescription: clean(saved.seoDescription) || `Learn practical ways to improve ${String(topic).toLowerCase()} and create better digital results with Webster Solutions.`,
-  });
+function splitCopy(text = "") { const hashtags = (String(text).match(/#[\w-]+/g) || []).join(" "); return { caption: String(text).replace(/(?:\s*#[\w-]+)+\s*$/g, "").trim(), hashtags }; }
+function generatedCopy(channel, topic, brand, instructions = "") {
+  const subject = clean(topic); const context = clean(instructions); const cta = clean(brand.callsToAction).split(/[.!?]/)[0] || "Start a practical conversation with Webster Solutions";
+  if (channel === "LinkedIn") return `${subject}\n\nThe real opportunity is not adding more technology. It is removing friction, making the next decision clearer and building a system your team can use consistently.\n\nStart by identifying the point where customers or teams slow down. Fix that constraint first, measure the change and use the result to guide the next improvement.${context ? `\n\nFocus: ${context}` : ""}\n\n${cta}.`;
+  if (channel === "Instagram") return `${subject}\n\nA useful digital experience should make progress feel obvious. Focus on one friction point, simplify the path and make every screen earn its place.\n\nSave this for your next website or workflow review.${context ? `\n\n${context}` : ""}`;
+  if (channel === "Facebook") return `${subject}\n\nSmall points of friction can quietly cost a business attention, enquiries and repeat customers. A focused review of the journey often reveals practical improvements that can be shipped without unnecessary complexity.\n\n${cta}.`;
+  if (channel === "X") return `${subject}: start with the point of friction, simplify the next action, then measure what changed. Better digital systems are built through focused improvements, not more noise.`;
+  return subject;
+}
+function blogBody(topic, brand) {
+  const subject = clean(topic); const audience = clean(brand.audience);
+  return `${subject}\n\nDigital improvement creates value when it solves a specific business problem. For ${audience.toLowerCase()}, that usually means reducing friction, clarifying decisions and making important work easier to repeat.\n\nWhy this matters\n\nCustomers notice uncertainty before teams see it in reports. A confusing page, a slow hand-off or an unclear next step can weaken confidence and reduce conversion. The first task is to find the moment where progress slows down.\n\nStart with evidence\n\nReview the full journey from first contact to completed action. Speak with the people who use the process, inspect behavioural data and record the questions that appear repeatedly. This creates a useful problem statement instead of a list of assumptions.\n\nPrioritise the highest-value constraint\n\nChoose the improvement that removes the most friction for the least operational complexity. Define a measurable outcome, ship a focused change and compare the result with the original baseline.\n\nBuild a repeatable improvement loop\n\nStrong digital systems are not one-time projects. They improve through a steady cycle of observation, prioritisation, delivery and measurement. Document what changed and what the team learned so the next decision becomes faster and better informed.\n\nHow Webster Solutions can help\n\n${clean(brand.company)} Our expertise includes ${clean(brand.services).toLowerCase()}\n\n${clean(brand.callsToAction)}`;
+}
+function draftFor(channel, post, saved = {}, brand = DEFAULT_BRAND_GUIDELINES) {
+  const oldCopy = (post.contentOutput?.platformCopy || []).find((item) => item.channel === channel)?.text || ""; const parts = splitCopy(oldCopy); const topic = post.topic || post.title; const format = clean(saved.format || post.formats?.[channel]) || POST_FORMATS[channel][0];
+  const base = { channel, format, caption: clean(saved.caption) || parts.caption || generatedCopy(channel, topic, brand, post.extraInstructions), hashtags: clean(saved.hashtags) || parts.hashtags || (channel === "X" ? "#DigitalGrowth" : `#WebsterSolutions #${channel.replace(/\W/g, "")} #DigitalGrowth`), link: clean(saved.link), status: ["Approved", "Scheduled", "Published"].includes(saved.status) ? saved.status : "Ready for Review", assets: [] };
+  base.assets = assetsFor(channel, format, post, saved.assets || (post.contentOutput?.assets || []).filter((asset) => clean(asset.channel).includes(channel)));
+  if (channel === "Blog") Object.assign(base, { title: clean(saved.title) || topic, summary: clean(saved.summary) || `A practical guide to ${String(topic).toLowerCase()} for teams that want clearer decisions and measurable digital progress.`, body: clean(saved.body) || blogBody(topic, brand), seoTitle: clean(saved.seoTitle) || `${topic} | Webster Solutions`, seoDescription: clean(saved.seoDescription) || `Learn a practical approach to ${String(topic).toLowerCase()} from Webster Solutions.`, slug: clean(saved.slug) || slugify(topic) });
   return base;
 }
-function isThrowaway(post) {
-  const id = clean(post?.id).toLowerCase();
-  return post?.demoContent === true || post?.testPost === true || /^(wave-demo|demo-post|test-post|playwright-)/.test(id);
-}
-export function normalizePost(post = {}) {
-  const legacyChannels = (post.publicationTargets || []).map((target) => target.channel);
-  const channels = [...new Set((post.channels || legacyChannels).filter((channel) => MARKETING_CHANNELS.includes(channel)))];
-  const channelDrafts = channels.map((channel) => {
-    const saved = (post.channelDrafts || []).find((draft) => draft.channel === channel) || {};
-    const legacy = (post.publicationTargets || []).find((target) => target.channel === channel);
-    if (!saved.status && legacy?.status) saved.status = legacy.status;
-    return draftFor(channel, post, saved);
-  });
-  const derived = deriveStatus({ channelDrafts });
-  return {
-    id: post.id || uid(), kind: "content",
-    title: clean(post.title || post.topic) || "Untitled post",
-    topic: clean(post.topic || post.title) || "Untitled post",
-    date: clean(post.date), time: clean(post.time),
-    extraInstructions: clean(post.extraInstructions || post.additionalDetails),
-    referenceLinks: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [],
-    referenceFiles: Array.isArray(post.referenceFiles) ? post.referenceFiles : [],
-    channels, channelDrafts, contentStatus: derived,
-    createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso(),
-  };
+function isThrowaway(post) { const id = clean(post?.id).toLowerCase(); return post?.demoContent === true || post?.testPost === true || /^(wave-demo|demo-post|test-post|playwright-)/.test(id); }
+export function deriveStatus(post) { const drafts = post.channelDrafts || []; if (drafts.length && drafts.every((draft) => draft.status === "Published")) return "Published"; if (drafts.length && drafts.every((draft) => ["Scheduled", "Published"].includes(draft.status))) return "Scheduled"; if (drafts.length && drafts.every((draft) => ["Approved", "Scheduled", "Published"].includes(draft.status))) return "Approved"; return "Ready for Review"; }
+export function normalizePost(post = {}, brand = DEFAULT_BRAND_GUIDELINES) {
+  const legacyChannels = (post.publicationTargets || []).map((target) => target.channel); const channels = [...new Set((post.channels || legacyChannels).filter((channel) => MARKETING_CHANNELS.includes(channel)))];
+  const channelDrafts = channels.map((channel) => { const saved = { ...((post.channelDrafts || []).find((draft) => draft.channel === channel) || {}) }; const legacy = (post.publicationTargets || []).find((target) => target.channel === channel); if (!saved.status && legacy?.status) saved.status = legacy.status; return draftFor(channel, post, saved, brand); });
+  return { id: post.id || uid(), kind: "content", title: clean(post.title || post.topic) || "Untitled post", topic: clean(post.topic || post.title) || "Untitled post", date: clean(post.date), time: clean(post.time), extraInstructions: clean(post.extraInstructions || post.additionalDetails), referenceLinks: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [], referenceFiles: Array.isArray(post.referenceFiles) ? post.referenceFiles : [], channels, channelDrafts, contentStatus: deriveStatus({ channelDrafts }), createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso() };
 }
 function initialState(profile = {}) {
   const legacyRole = clean(profile.role);
-  return {
-    schemaVersion: SCHEMA_VERSION, activities: [],
-    profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: legacyRole && legacyRole !== "Business Development" ? legacyRole : "Social Media Manager", photo: clean(profile.photo) },
-    settings: { notificationReviews: true, notificationPublishing: true },
-  };
+  return { schemaVersion: SCHEMA_VERSION, activities: [], profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: legacyRole && legacyRole !== "Business Development" ? legacyRole : "Social Media Manager", photo: clean(profile.photo) }, settings: { notificationReviews: true, notificationPublishing: true, notificationSuccess: true, notificationFailure: true, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES }, integrations: {} } };
 }
 function migrate(raw) {
-  const base = initialState(raw?.profile);
-  const source = Array.isArray(raw?.activities) ? raw.activities : Array.isArray(raw?.posts) ? raw.posts : [];
-  base.activities = source.filter((post) => !isThrowaway(post) && (post.kind === "content" || post.vertical === "Marketing" || post.channels?.length)).map(normalizePost);
-  base.settings = { ...base.settings, ...(raw?.settings || {}) };
-  return base;
+  const base = initialState(raw?.profile); const incoming = raw?.settings || {}; base.settings = { ...base.settings, ...incoming, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES, ...(incoming.brandGuidelines || {}) }, integrations: { ...(incoming.integrations || {}) } };
+  const source = Array.isArray(raw?.activities) ? raw.activities : Array.isArray(raw?.posts) ? raw.posts : []; base.activities = source.filter((post) => !isThrowaway(post) && (post.kind === "content" || post.vertical === "Marketing" || post.channels?.length)).map((post) => normalizePost(post, base.settings.brandGuidelines)); return base;
 }
-function load() {
-  try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); }
-  catch { return initialState(); }
-}
+function load() { try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); } catch { return initialState(); } }
 export const state = load();
-export function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+export function save() { state.schemaVersion = SCHEMA_VERSION; localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 save();
-export function createPost(payload) {
-  const post = normalizePost({ ...payload, title: payload.topic, contentStatus: "Ready for Review" });
-  state.activities.unshift(post); save(); return post;
-}
+export function createPost(payload) { const post = normalizePost({ ...payload, title: payload.topic }, state.settings.brandGuidelines); state.activities.unshift(post); save(); return post; }
 export function findPost(id) { return state.activities.find((post) => post.id === id); }
-export function updatePost(id, changes) {
-  const post = findPost(id); if (!post) return null;
-  Object.assign(post, changes, { updatedAt: nowIso() }); save(); return post;
-}
-export function updateDraft(id, channel, changes) {
-  const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!draft) return null;
-  const contentChanged = Object.keys(changes).some((key) => key !== "status");
-  Object.assign(draft, changes); if (contentChanged && draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post;
-}
-export function deriveStatus(post) {
-  const drafts = post.channelDrafts || [];
-  if (drafts.length && drafts.every((draft) => draft.status === "Published")) return "Published";
-  if (drafts.length && drafts.every((draft) => ["Scheduled", "Published"].includes(draft.status))) return "Scheduled";
-  if (drafts.length && drafts.every((draft) => ["Approved", "Scheduled", "Published"].includes(draft.status))) return "Approved";
-  return "Ready for Review";
-}
+export function updatePost(id, changes) { const post = findPost(id); if (!post) return null; Object.assign(post, changes, { updatedAt: nowIso() }); save(); return post; }
+export function updatePostSchedule(id, date, time) { const post = findPost(id); if (!post) return null; post.date = clean(date); post.time = clean(time); post.channelDrafts.forEach((draft) => { if (draft.status === "Scheduled") draft.status = "Approved"; }); post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post; }
+export function updateDraft(id, channel, changes) { const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!draft) return null; const contentChanged = Object.keys(changes).some((key) => key !== "status"); Object.assign(draft, changes); if (contentChanged && draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post; }
+export function regenerateDraft(id, channel) { const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!draft) return null; if (channel === "Blog") { draft.summary = `A focused Webster Solutions guide to ${post.topic.toLowerCase()}, with practical steps for clearer decisions and sustainable digital progress.`; draft.body = blogBody(post.topic, state.settings.brandGuidelines); draft.seoTitle = `${post.topic} | Webster Solutions`; draft.seoDescription = `A practical Webster Solutions guide to ${post.topic.toLowerCase()}.`; draft.slug = slugify(post.topic); } else draft.caption = generatedCopy(channel, post.topic, state.settings.brandGuidelines, post.extraInstructions); if (draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post; }
 export function approveChannel(id, channel) { return updateDraft(id, channel, { status: "Approved" }); }
-export function approveAll(id) {
-  const post = findPost(id); if (!post) return null;
-  post.channelDrafts.forEach((draft) => { if (draft.assets.every((asset) => asset.status === "ready" && asset.url)) draft.status = "Approved"; });
-  post.contentStatus = deriveStatus(post); save(); return post;
-}
-export function updateAsset(id, channel, assetId, changes) {
-  const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); const asset = draft?.assets.find((item) => item.id === assetId); if (!asset) return null;
-  Object.assign(asset, changes); if (!asset.url) asset.status = "missing"; if (draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post;
-}
-export function canSchedule(post) {
-  if (!post?.date || !post?.time || new Date(`${post.date}T${post.time}`) <= new Date()) return { ok: false, reason: "Choose a future publishing date and time." };
-  if (post.channelDrafts.some((draft) => draft.assets.some((asset) => asset.status !== "ready" || !asset.url))) return { ok: false, reason: "Every channel needs all assets before scheduling." };
-  if (post.channelDrafts.some((draft) => !["Approved", "Scheduled", "Published"].includes(draft.status))) return { ok: false, reason: "Approve every selected channel before scheduling." };
-  return { ok: true, reason: "Ready to schedule." };
-}
-export function schedulePost(id) {
-  const post = findPost(id); const check = canSchedule(post); if (!check.ok) return check;
-  post.channelDrafts.forEach((draft) => { if (draft.status === "Approved") draft.status = "Scheduled"; }); post.contentStatus = deriveStatus(post); save(); return { ok: true, post };
-}
-export function publishPost(id) {
-  const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post;
-}
+export function approveAll(id) { const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { if (draft.assets.every((asset) => asset.status === "ready" && asset.url)) draft.status = "Approved"; }); post.contentStatus = deriveStatus(post); save(); return post; }
+export function updateAsset(id, channel, assetId, changes) { const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); const asset = draft?.assets.find((item) => item.id === assetId); if (!asset) return null; Object.assign(asset, changes); asset.status = asset.url ? (asset.status || "ready") : "missing"; if (draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post; }
+export function regenerateAsset(id, channel, assetId) { const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); const asset = draft?.assets.find((item) => item.id === assetId); if (!asset) return null; return updateAsset(id, channel, assetId, { url: generatedVisual(post.topic, channel, draft.assets.indexOf(asset), asset.width, asset.height, Date.now()), status: "ready", name: `${slugify(post.topic)}-${channel.toLowerCase()}-${Date.now()}.svg` }); }
+export function deleteAsset(id, channel, assetId) { const post = findPost(id); const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!draft) return null; draft.assets = draft.assets.filter((asset) => asset.id !== assetId); if (draft.status !== "Published") draft.status = "Ready for Review"; post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); save(); return post; }
+export function canScheduleChannel(post, channel) { const draft = post?.channelDrafts.find((item) => item.channel === channel); if (!post?.date || !post?.time || new Date(`${post.date}T${post.time}`) <= new Date()) return { ok: false, reason: "Choose a future publishing date and time." }; if (!draft) return { ok: false, reason: "Channel not found." }; if (draft.assets.some((asset) => asset.status !== "ready" || !asset.url)) return { ok: false, reason: "Resolve missing assets before scheduling." }; if (!["Approved", "Scheduled", "Published"].includes(draft.status)) return { ok: false, reason: "Approve this channel before scheduling." }; return { ok: true, reason: "Ready to schedule." }; }
+export function canSchedule(post) { for (const draft of post?.channelDrafts || []) { const check = canScheduleChannel(post, draft.channel); if (!check.ok) return { ok: false, reason: check.reason === "Approve this channel before scheduling." ? "Approve every selected channel before scheduling." : check.reason }; } return { ok: true, reason: "Ready to schedule." }; }
+export function scheduleChannel(id, channel) { const post = findPost(id); const check = canScheduleChannel(post, channel); if (!check.ok) return check; const draft = post.channelDrafts.find((item) => item.channel === channel); if (draft.status === "Approved") draft.status = "Scheduled"; post.contentStatus = deriveStatus(post); save(); return { ok: true, post }; }
+export function schedulePost(id) { const post = findPost(id); const check = canSchedule(post); if (!check.ok) return check; post.channelDrafts.forEach((draft) => { if (draft.status === "Approved") draft.status = "Scheduled"; }); post.contentStatus = deriveStatus(post); save(); return { ok: true, post }; }
+export function publishPost(id) { const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post; }
+export function duplicatePost(id) { const source = findPost(id); if (!source) return null; const copy = normalizePost({ ...structuredClone(source), id: uid(), title: `${source.title} (copy)`, topic: `${source.topic} (copy)`, date: "", time: "", createdAt: nowIso(), updatedAt: nowIso(), channelDrafts: source.channelDrafts.map((draft) => ({ ...draft, status: "Ready for Review", assets: draft.assets.map((asset) => ({ ...asset, id: uid() })) })) }, state.settings.brandGuidelines); state.activities.unshift(copy); save(); return copy; }
 export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
-export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.2.1", exportedAt: nowIso(), data: state }, null, 2); }
-export function restoreBackup(text) {
-  const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state;
-}
+export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.3.0", exportedAt: nowIso(), data: state }, null, 2); }
+export function restoreBackup(text) { const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state; }
