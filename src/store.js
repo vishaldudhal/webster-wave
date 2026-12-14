@@ -1,6 +1,6 @@
 import { DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const clean = (value) => String(value ?? "").trim();
 const nowIso = () => new Date().toISOString();
@@ -70,7 +70,7 @@ function initialState(profile = {}) {
   return { schemaVersion: SCHEMA_VERSION, activities: [], profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: legacyRole && legacyRole !== "Business Development" ? legacyRole : "Social Media Manager", photo: clean(profile.photo) }, settings: { notificationReviews: true, notificationPublishing: true, notificationSuccess: true, notificationFailure: true, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES }, integrations: {} } };
 }
 function migrate(raw) {
-  const base = initialState(raw?.profile); const incoming = raw?.settings || {}; base.settings = { ...base.settings, ...incoming, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES, ...(incoming.brandGuidelines || {}) }, integrations: { ...(incoming.integrations || {}) } };
+  const base = initialState(raw?.profile); const incoming = raw?.settings || {}; base.settings = { ...base.settings, ...incoming, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES, ...(incoming.brandGuidelines || {}) }, integrations: {} };
   const source = Array.isArray(raw?.activities) ? raw.activities : Array.isArray(raw?.posts) ? raw.posts : []; base.activities = source.filter((post) => !isThrowaway(post) && (post.kind === "content" || post.vertical === "Marketing" || post.channels?.length)).map((post) => normalizePost(post, base.settings.brandGuidelines)); return base;
 }
 function load() { try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); } catch { return initialState(); } }
@@ -95,5 +95,5 @@ export function schedulePost(id) { const post = findPost(id); const check = canS
 export function publishPost(id) { const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post; }
 export function duplicatePost(id) { const source = findPost(id); if (!source) return null; const copy = normalizePost({ ...structuredClone(source), id: uid(), title: `${source.title} (copy)`, topic: `${source.topic} (copy)`, date: "", time: "", createdAt: nowIso(), updatedAt: nowIso(), channelDrafts: source.channelDrafts.map((draft) => ({ ...draft, status: "Ready for Review", assets: draft.assets.map((asset) => ({ ...asset, id: uid() })) })) }, state.settings.brandGuidelines); state.activities.unshift(copy); save(); return copy; }
 export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
-export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.3.0", exportedAt: nowIso(), data: state }, null, 2); }
+export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.4.0", exportedAt: nowIso(), data: state }, null, 2); }
 export function restoreBackup(text) { const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state; }

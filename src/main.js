@@ -14,6 +14,8 @@ let activeReviewTab = "";
 let postDirty = false;
 let cropState = null;
 const activeSlides = {};
+let integrationVault = null;
+let integrationBusy = "";
 const filters = { search: "", preset: "All dates", from: "", to: "", channel: "All channels", status: "All statuses", type: "All types", sort: "Updated newest" };
 let toastTimer;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -24,6 +26,21 @@ const isPast = (post) => Boolean(post.date && post.time && new Date(`${post.date
 const statusClass = (status) => status.toLowerCase().replace(/\s+/g, "-");
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
 const postStatus = (post) => isPast(post) && post.contentStatus !== "Published" ? "Overdue" : post.contentStatus;
+const integrationDefinitions = {
+  openai: { label: "ChatGPT (OpenAI)", copy: "Generate captions, articles and channel-specific drafts.", fields: [["apiKey", "API key"]] },
+  gemini: { label: "Gemini", copy: "Generate content using Google Gemini models.", fields: [["apiKey", "API key"]] },
+  instagram: { label: "Instagram", fields: [["accessToken", "Access token"], ["accountId", "Business account ID"]] },
+  facebook: { label: "Facebook", fields: [["accessToken", "Access token"], ["pageId", "Page ID"]] },
+  x: { label: "X", fields: [["accessToken", "Access token"], ["clientId", "Client ID"], ["clientSecret", "Client secret"]] },
+  linkedin: { label: "LinkedIn", fields: [["accessToken", "Access token"], ["organizationId", "Organization ID"]] },
+  blog: { label: "Blog", fields: [["endpointUrl", "Publishing endpoint URL"], ["apiKey", "API key"]] },
+};
+async function apiRequest(url, options = {}) {
+  const response = await fetch(url, { credentials: "same-origin", ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(payload.error || "The server request failed."); error.payload = payload; throw error; }
+  return payload;
+}
 
 function channelBadge(channel) { return `<span class="channel-icon ${channel.toLowerCase()}">${icons[channel]}</span><span>${channel}</span>`; }
 function avatar(size = "") { return state.profile.photo ? `<img class="avatar ${size}" src="${esc(state.profile.photo)}" alt="${esc(state.profile.name)}">` : `<span class="avatar ${size}" aria-hidden="true">${esc((state.profile.name || "V")[0].toUpperCase())}</span>`; }
@@ -181,7 +198,7 @@ function renderSettings() {
   const renderSection = (index) => {
     const panel = document.querySelector("#settingsPanel");
     if (index === 0) panel.innerHTML = `<div class="card-heading"><h2>Profile</h2></div><form id="profileForm" class="compact-profile"><div class="photo-editor"><div id="profilePhotoPreview">${avatar("large")}</div><div><label class="button secondary file-button">Change photo<input id="profilePhotoInput" type="file" accept="image/*"></label>${state.profile.photo ? '<button class="text-button danger" type="button" id="removePhoto">Remove</button>' : ""}</div></div><div class="form-stack"><label class="field"><span>Name</span><input name="name" value="${esc(state.profile.name)}" required></label><label class="field"><span>Email</span><input name="email" type="email" value="${esc(state.profile.email)}" placeholder="you@company.com"></label><label class="field"><span>Role</span><input name="role" value="${esc(state.profile.role)}" required></label><button class="button primary" type="submit">Save profile</button></div></form>`;
-    if (index === 1) panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Connection status and publishing account for each channel.</p></div></div><div class="integration-list">${MARKETING_CHANNELS.map((channel) => { const item = state.settings.integrations?.[channel] || {}; return `<div><span>${channelBadge(channel)}<small>${esc(item.account || "No account connected")}</small></span><span class="status-pill ${item.connected ? "ready" : "warning"}">${item.connected ? "Connected" : "Not connected"}</span><button class="button secondary" disabled>${item.connected ? "Manage" : "Connect"}</button></div>`; }).join("")}</div><p class="inline-note">Connections remain unavailable until provider credentials are configured. WAVE does not simulate publishing.</p>`;
+    if (index === 1) renderIntegrations(panel);
     if (index === 2) panel.innerHTML = `<div class="card-heading"><div><h2>Notifications</h2><p>Choose which workflow updates should reach you.</p></div></div><div class="toggle-list">${[["notificationReviews", "Review reminders", "Drafts waiting for approval."], ["notificationPublishing", "Publishing reminders", "Posts approaching their scheduled time."], ["notificationSuccess", "Publishing successful", "Confirmation when a channel publishes successfully."], ["notificationFailure", "Publishing failed", "Alert when a channel fails to publish."]].map(([key, title, copy]) => `<label><span><strong>${title}</strong><small>${copy}</small></span><span class="switch"><input type="checkbox" data-notification="${key}" ${state.settings[key] ? "checked" : ""}><i></i></span></label>`).join("")}</div>`;
     if (index === 3) { const brand = state.settings.brandGuidelines; panel.innerHTML = `<div class="card-heading"><div><h2>Brand Guidelines</h2><p>These guidelines are automatically applied when WAVE generates content and creatives.</p></div></div><form id="brandForm" class="brand-form">${[["company", "Company information and positioning"], ["services", "Services and expertise"], ["audience", "Target audience"], ["voice", "Brand voice and writing style"], ["visualIdentity", "Brand colours, fonts and logo"], ["references", "Content and creative references"], ["callsToAction", "Preferred calls to action"]].map(([key, label]) => `<label class="field"><span>${label}</span><textarea name="${key}" rows="3" required>${esc(brand[key])}</textarea></label>`).join("")}<button class="button primary" type="submit">Save guidelines</button></form>`; }
     if (index === 4) panel.innerHTML = `<div class="card-heading"><div><h2>Data Management</h2><p>Export or restore the complete local WAVE workspace.</p></div></div><div class="data-actions"><div><strong>Export a backup</strong><p>Download your posts and settings as a JSON file.</p><button class="button secondary" id="exportData">Download backup</button></div><div><strong>Restore a backup</strong><p>Import a backup previously exported from WAVE.</p><label class="button secondary file-button">Choose backup<input id="restoreData" type="file" accept="application/json"></label></div></div>`;
@@ -191,6 +208,58 @@ function renderSettings() {
     document.querySelectorAll("[data-setting]").forEach((item) => item.classList.toggle("active", item === button)); renderSection(Number(button.dataset.setting));
   }));
   renderSection(0);
+}
+function integrationStatus(status) { return `<span class="status-pill integration-status ${statusClass(status)}">${esc(status)}</span>`; }
+function integrationRow(id) {
+  const definition = integrationDefinitions[id]; const record = integrationVault?.integrations?.[id] || { status: "Not configured", fields: {} };
+  const fields = definition.fields.map(([name, label]) => {
+    const saved = record.fields?.[name]; const placeholder = saved?.saved ? `Saved value ending •••• ${saved.last4}` : `Enter ${label.toLowerCase()}`;
+    return `<label class="integration-field"><span>${label}</span><input type="password" name="${name}" autocomplete="new-password" placeholder="${esc(placeholder)}" aria-label="${esc(`${definition.label} ${label}`)}"><small>${saved?.saved ? `Saved securely · ending ${esc(saved.last4)}` : "Not saved"}</small></label>`;
+  }).join("");
+  const disabled = integrationBusy === id ? "disabled" : ""; const configured = record.status !== "Not configured";
+  const badge = ["Instagram", "Facebook", "X", "LinkedIn", "Blog"].includes(definition.label) ? channelBadge(definition.label) : `<span class="provider-mark">${id === "openai" ? "AI" : "G"}</span><span>${esc(definition.label)}</span>`;
+  return `<form class="integration-row" data-integration-form="${id}"><header><div class="integration-name">${badge}<small>${esc(definition.copy || "Add publishing credentials when this channel is ready.")}</small></div>${integrationStatus(record.status)}</header><div class="integration-fields">${fields}</div><footer><small>${record.updatedAt ? `Updated ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(record.updatedAt))}` : "Credentials are stored on the server only."}</small><div><button class="button primary" type="submit" ${disabled}>${integrationBusy === id ? "Saving…" : "Save"}</button><button class="button secondary" type="button" data-integration-test="${id}" ${!configured || disabled}>Test</button><button class="button danger ghost" type="button" data-integration-remove="${id}" ${!configured || disabled}>Remove</button></div></footer></form>`;
+}
+function renderIntegrations(panel = document.querySelector("#settingsPanel")) {
+  if (!panel) return;
+  if (!integrationVault) {
+    panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Manage generation and publishing credentials.</p></div></div><div class="integration-loading" role="status">Loading secure integrations…</div>`;
+    loadIntegrations(); return;
+  }
+  panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Keys stay on the server. Saved values are never returned to this browser.</p></div></div>
+    <section class="integration-group"><div class="integration-group-heading"><div><h3>AI Integrations</h3><p>Choose which configured provider the Generate button uses.</p></div><label><span>Default provider</span><select id="defaultProvider"><option value="openai" ${integrationVault.defaultProvider === "openai" ? "selected" : ""}>ChatGPT (OpenAI)</option><option value="gemini" ${integrationVault.defaultProvider === "gemini" ? "selected" : ""}>Gemini</option></select></label></div>${["openai", "gemini"].map(integrationRow).join("")}</section>
+    <section class="integration-group"><div class="integration-group-heading"><div><h3>Channel Integrations</h3><p>Save publishing credentials now or fill them in later.</p></div></div>${["instagram", "facebook", "x", "linkedin", "blog"].map(integrationRow).join("")}</section>`;
+  bindIntegrationActions();
+}
+async function loadIntegrations() {
+  try { integrationVault = await apiRequest("/api/integrations"); renderIntegrations(); }
+  catch (error) { const panel = document.querySelector("#settingsPanel"); if (panel) panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Manage generation and publishing credentials.</p></div></div><div class="integration-error"><strong>Secure storage is unavailable</strong><p>${esc(error.message)}</p><button class="button secondary" id="retryIntegrations">Retry</button></div>`; document.querySelector("#retryIntegrations")?.addEventListener("click", () => { integrationVault = null; renderIntegrations(); }); }
+}
+function bindIntegrationActions() {
+  document.querySelector("#defaultProvider")?.addEventListener("change", async (event) => {
+    const previous = integrationVault.defaultProvider; event.target.disabled = true;
+    try { integrationVault = await apiRequest("/api/integrations", { method: "PATCH", body: JSON.stringify({ defaultProvider: event.target.value }) }); toast("Default AI provider saved."); }
+    catch (error) { integrationVault.defaultProvider = previous; toast(error.message, "error"); }
+    renderIntegrations();
+  });
+  document.querySelectorAll("[data-integration-form]").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const id = form.dataset.integrationForm; const credentials = Object.fromEntries([...new FormData(form)].filter(([, value]) => String(value).trim())); integrationBusy = id; renderIntegrations();
+    try { integrationVault = await apiRequest("/api/integrations", { method: "PUT", body: JSON.stringify({ id, credentials }) }); toast(`${integrationDefinitions[id].label} credentials saved.`); }
+    catch (error) { toast(error.message, "error"); }
+    integrationBusy = ""; renderIntegrations();
+  }));
+  document.querySelectorAll("[data-integration-test]").forEach((button) => button.addEventListener("click", async () => {
+    const id = button.dataset.integrationTest; integrationBusy = id; renderIntegrations();
+    try { integrationVault = await apiRequest("/api/integrations", { method: "POST", body: JSON.stringify({ id, action: "test" }) }); toast(`${integrationDefinitions[id].label} verified.`); }
+    catch (error) { if (error.payload?.integrations) integrationVault = error.payload; toast(error.message, "error"); }
+    integrationBusy = ""; renderIntegrations();
+  }));
+  document.querySelectorAll("[data-integration-remove]").forEach((button) => button.addEventListener("click", async () => {
+    const id = button.dataset.integrationRemove; if (!confirm(`Remove the saved ${integrationDefinitions[id].label} credentials?`)) return; integrationBusy = id; renderIntegrations();
+    try { integrationVault = await apiRequest(`/api/integrations?id=${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }); toast(`${integrationDefinitions[id].label} credentials removed.`); }
+    catch (error) { toast(error.message, "error"); }
+    integrationBusy = ""; renderIntegrations();
+  }));
 }
 function bindSettings(index) {
   document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = cleanValue(data.get("email")); state.profile.role = cleanValue(data.get("role")); save(); toast("Profile saved."); renderShell(); });
@@ -284,9 +353,16 @@ function bindGenerator() {
   document.querySelector("#generatorNext").addEventListener("click", async () => {
     if (generator.step === 1) { generator.topic = document.querySelector("#postTopic").value; localStorage.setItem(LAST_CHANNELS_KEY, JSON.stringify(generator.channels)); generator.step = 2; renderGenerator(); return; }
     const button = document.querySelector("#generatorNext"); button.disabled = true; button.textContent = "Generating drafts…";
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const post = createPost({ topic: generator.topic, channels: generator.channels, formats: generator.formats, date: generator.date, time: generator.time, extraInstructions: generator.extraInstructions, referenceLinks: generator.links.split("\n").map(cleanValue).filter(Boolean), referenceFiles: generator.files });
-    closeModal(); openPost(post.id); toast("Platform-specific drafts generated and ready for review.");
+    try {
+      const generated = await apiRequest("/api/generate", { method: "POST", body: JSON.stringify({ topic: generator.topic, formats: generator.formats, extraInstructions: generator.extraInstructions, brandGuidelines: state.settings.brandGuidelines }) });
+      const channelDrafts = generator.channels.map((channel) => {
+        const draft = generated.drafts.find((item) => item.channel === channel);
+        if (!draft) throw new Error(`${channel} content was missing from the provider response.`);
+        return { ...draft, channel, format: generator.formats[channel], status: "Ready for Review", assets: [] };
+      });
+      const post = createPost({ topic: generator.topic, channels: generator.channels, channelDrafts, formats: generator.formats, date: generator.date, time: generator.time, extraInstructions: generator.extraInstructions, referenceLinks: generator.links.split("\n").map(cleanValue).filter(Boolean), referenceFiles: generator.files });
+      closeModal(); openPost(post.id); toast(`Drafts generated with ${generated.provider === "openai" ? "ChatGPT" : "Gemini"}.`);
+    } catch (error) { button.disabled = false; button.textContent = "Generate drafts"; toast(error.message, "error"); }
   });
 }
 function showModal(content, className = "modal") {

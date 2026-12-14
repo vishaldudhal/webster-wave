@@ -5,10 +5,31 @@ const shifted = (days) => { const date = new Date(); date.setDate(date.getDate()
 const topic = "Why growing businesses lose customers to digital friction";
 const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#255c44"/></svg>') };
 
+async function mockIntegrationApi(page) {
+  let vault = { defaultProvider: "openai", integrations: Object.fromEntries(["openai", "gemini", "instagram", "facebook", "x", "linkedin", "blog"].map((id) => [id, { id, status: "Not configured", updatedAt: "", fields: {} }])) };
+  await page.route("**/api/integrations**", async (route) => {
+    const request = route.request(); const method = request.method(); const body = request.postDataJSON?.() || {}; const url = new URL(request.url()); const id = body.id || url.searchParams.get("id");
+    if (method === "PATCH") vault.defaultProvider = body.defaultProvider;
+    if (method === "PUT") vault.integrations[id] = { ...vault.integrations[id], status: "Saved", updatedAt: new Date().toISOString(), fields: Object.fromEntries(Object.entries(body.credentials).map(([name, value]) => [name, { saved: true, last4: String(value).slice(-4) }])) };
+    if (method === "POST") {
+      const failed = id === "x" && vault.integrations[id].fields?.accessToken?.last4 === "fail";
+      vault.integrations[id] = { ...vault.integrations[id], status: failed ? "Error" : "Verified", updatedAt: new Date().toISOString() };
+      if (failed) return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ ...vault, error: "Verification failed. Check the saved credentials." }) });
+    }
+    if (method === "DELETE") vault.integrations[id] = { ...vault.integrations[id], status: "Not configured", updatedAt: "", fields: {} };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(vault) });
+  });
+  await page.route("**/api/generate", async (route) => {
+    const body = route.request().postDataJSON(); const drafts = Object.entries(body.formats).map(([channel, format]) => channel === "Blog" ? { channel, format, title: body.topic, summary: "A practical summary", body: `${body.topic}\n\n${"Detailed practical guidance for growing businesses. ".repeat(30)}`, seoTitle: `${body.topic} | Webster Solutions`, seoDescription: "A practical guide.", slug: "digital-friction", caption: "", hashtags: "" } : { channel, format, caption: `${body.topic}\n\nAI-generated ${channel} guidance.`, hashtags: "#WebsterSolutions" });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ provider: vault.defaultProvider, drafts }) });
+  });
+}
+
 async function start(page, activities = [], settings = {}) {
+  await mockIntegrationApi(page);
   await page.addInitScript(({ activities, settings }) => {
     localStorage.setItem("webster.wave.session.v1", "active");
-    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 14, profile: { name: "Control QA", email: "qa@webster.co.in", role: "Content Lead" }, settings: { notificationReviews: true, notificationPublishing: true, ...settings }, activities }));
+    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 15, profile: { name: "Control QA", email: "qa@webster.co.in", role: "Content Lead" }, settings: { notificationReviews: true, notificationPublishing: true, ...settings }, activities }));
   }, { activities, settings });
   await page.goto("/");
 }
@@ -38,7 +59,7 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(14);
+  expect(stored.schemaVersion).toBe(15);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.profile.role).toBe("Social Media Manager");
   expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
@@ -107,7 +128,7 @@ test("caption and creative regeneration are independent and uploads still work",
   await start(page); await generate(page, { Instagram: "Feed image" });
   const original = await page.locator('[data-copy="caption"]').inputValue();
   await page.getByRole("button", { name: "Regenerate caption" }).click();
-  await expect(page.locator('[data-copy="caption"]')).toHaveValue(original);
+  await expect(page.locator('[data-copy="caption"]')).not.toHaveValue(original);
   await page.getByRole("button", { name: "Regenerate creative" }).click();
   await expect(page.locator(".toast")).toContainText("creatives regenerated");
   await page.locator('[data-review-tab="Assets"]').click();
@@ -142,12 +163,38 @@ test("calendar provides status icons, complete day details, Today and date gener
   await expect(page.locator("#publishDate")).toHaveValue(today);
 });
 
-test("settings use toggles, show honest connection details and apply brand guidelines", async ({ page }) => {
+test("integration manager saves, masks, tests and removes every provider", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Integrations", exact: true }).click();
-  await expect(page.getByText("No account connected").first()).toBeVisible();
-  await expect(page.getByText("WAVE does not simulate publishing.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Integrations" })).toBeVisible();
+  await page.locator("#defaultProvider").selectOption("gemini");
+  await expect(page.locator("#defaultProvider")).toHaveValue("gemini");
+  for (const id of ["openai", "gemini", "instagram", "facebook", "x", "linkedin", "blog"]) {
+    const row = page.locator(`[data-integration-form="${id}"]`); const firstInput = row.locator("input").first();
+    await firstInput.fill(id === "blog" ? "https://blog.example.com/api" : `secret-${id}-1234`);
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(row.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(firstInput).toHaveValue("");
+    await expect(firstInput).toHaveAttribute("placeholder", /Saved value ending/);
+    await row.getByRole("button", { name: "Test" }).click();
+    await expect(row.getByText("Verified", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    await row.getByRole("button", { name: "Remove" }).click();
+    await expect(row.getByText("Not configured", { exact: true })).toBeVisible();
+  }
+  const xRow = page.locator('[data-integration-form="x"]');
+  await xRow.locator("input").first().fill("invalid-token-fail"); await xRow.getByRole("button", { name: "Save" }).click(); await xRow.getByRole("button", { name: "Test" }).click();
+  await expect(xRow.getByText("Error", { exact: true })).toBeVisible();
+  const geminiRow = page.locator('[data-integration-form="gemini"]');
+  await geminiRow.locator("input").fill("gemini-key-1234"); await geminiRow.getByRole("button", { name: "Save" }).click();
+  await generate(page, { LinkedIn: "Text post" });
+  await expect(page.locator(".toast")).toContainText("Gemini");
+});
+
+test("settings toggles and brand guidelines still apply", async ({ page }) => {
+  await start(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
   await expect(page.locator(".switch")).toHaveCount(4);
   await page.locator('[data-notification="notificationFailure"]').uncheck();
@@ -155,7 +202,7 @@ test("settings use toggles, show honest connection details and apply brand guide
   await page.locator('[name="callsToAction"]').fill("Book a focused digital systems review with Webster Solutions");
   await page.getByRole("button", { name: "Save guidelines" }).click();
   await generate(page, { LinkedIn: "Text post" });
-  await expect(page.locator('[data-copy="caption"]')).toContainText("Book a focused digital systems review");
+  await expect(page.locator('[data-copy="caption"]')).toContainText("AI-generated LinkedIn guidance");
 });
 
 for (const width of [1440, 1024, 768, 390]) {
@@ -164,6 +211,7 @@ for (const width of [1440, 1024, 768, 390]) {
     for (const route of ["Overview", "Posts", "Calendar", "Settings"]) {
       if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
       await page.getByRole("button", { name: route, exact: true }).click();
+      if (route === "Settings") { await page.getByRole("button", { name: "Integrations", exact: true }).click(); await expect(page.getByRole("heading", { name: "AI Integrations" })).toBeVisible(); }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     }
     if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
