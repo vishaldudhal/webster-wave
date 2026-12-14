@@ -27,13 +27,17 @@ const statusClass = (status) => status.toLowerCase().replace(/\s+/g, "-");
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
 const postStatus = (post) => isPast(post) && post.contentStatus !== "Published" ? "Overdue" : post.contentStatus;
 const integrationDefinitions = {
-  openai: { label: "ChatGPT (OpenAI)", copy: "Generate captions, articles and channel-specific drafts.", fields: [["apiKey", "API key"]] },
-  gemini: { label: "Gemini", copy: "Generate content using Google Gemini models.", fields: [["apiKey", "API key"]] },
-  instagram: { label: "Instagram", fields: [["accessToken", "Access token"], ["accountId", "Business account ID"]] },
-  facebook: { label: "Facebook", fields: [["accessToken", "Access token"], ["pageId", "Page ID"]] },
-  x: { label: "X", fields: [["accessToken", "Access token"], ["clientId", "Client ID"], ["clientSecret", "Client secret"]] },
-  linkedin: { label: "LinkedIn", fields: [["accessToken", "Access token"], ["organizationId", "Organization ID"]] },
-  blog: { label: "Blog", fields: [["endpointUrl", "Publishing endpoint URL"], ["apiKey", "API key"]] },
+  openai: { label: "OpenAI (GPT)", copy: "Confirmed content-generation provider used by Generate.", auth: "API key", permissions: "Model access for the selected project and model.", fields: [["apiKey", "API key", "secret"], ["projectId", "Project ID (optional)", "config"], ["model", "Model", "config", "gpt-4.1-mini"]] },
+  instagram: { label: "Instagram", auth: "Meta user access token", permissions: "instagram_basic, instagram_content_publish, pages_show_list, pages_read_engagement", fields: [["accessToken", "Access token", "secret"], ["accountId", "Business account ID", "config"]] },
+  facebook: { label: "Facebook", auth: "Meta Page access token", permissions: "pages_manage_posts, pages_read_engagement, pages_show_list", fields: [["accessToken", "Page access token", "secret"], ["pageId", "Page ID", "config"]] },
+  x: { label: "X (Twitter)", auth: "OAuth 2.0 user context", permissions: "tweet.read, tweet.write, users.read, offline.access", fields: [["accessToken", "User access token", "secret"], ["clientId", "Client ID", "config"], ["clientSecret", "Client secret", "secret"]] },
+  linkedin: { label: "LinkedIn", auth: "OAuth 2.0 member token", permissions: "w_organization_social, r_organization_social and approved Community Management API access", fields: [["accessToken", "Access token", "secret"], ["organizationId", "Organization ID", "config"]] },
+  blog: { label: "Blog", auth: "Bearer API key", permissions: "Create and update posts at the publishing endpoint.", fields: [["endpointUrl", "Publishing endpoint URL", "config"], ["apiKey", "API key", "secret"]] },
+};
+const customAuthFields = {
+  none: [], bearer: [["token", "Bearer token", "secret"]], api_key: [["apiKey", "API key", "secret"]],
+  basic: [["username", "Username", "config"], ["password", "Password", "secret"]],
+  oauth2_client_credentials: [["clientId", "Client ID", "config"], ["clientSecret", "Client secret", "secret"]],
 };
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, { credentials: "same-origin", ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
@@ -211,14 +215,17 @@ function renderSettings() {
 }
 function integrationStatus(status) { return `<span class="status-pill integration-status ${statusClass(status)}">${esc(status)}</span>`; }
 function integrationRow(id) {
-  const definition = integrationDefinitions[id]; const record = integrationVault?.integrations?.[id] || { status: "Not configured", fields: {} };
-  const fields = definition.fields.map(([name, label]) => {
-    const saved = record.fields?.[name]; const placeholder = saved?.saved ? `Saved value ending •••• ${saved.last4}` : `Enter ${label.toLowerCase()}`;
-    return `<label class="integration-field"><span>${label}</span><input type="password" name="${name}" autocomplete="new-password" placeholder="${esc(placeholder)}" aria-label="${esc(`${definition.label} ${label}`)}"><small>${saved?.saved ? `Saved securely · ending ${esc(saved.last4)}` : "Not saved"}</small></label>`;
+  const record = integrationVault?.integrations?.[id] || { status: "Not configured", fields: {} };
+  const definition = record.custom ? { label: record.label, copy: `${record.definition.type.toUpperCase()} · ${record.definition.authType.replaceAll("_", " ")}`, fields: customAuthFields[record.definition.authType] || [] } : integrationDefinitions[id];
+  const fields = definition.fields.map(([name, label, kind = "secret", initial = ""]) => {
+    const saved = record.fields?.[name]; const secret = kind === "secret"; const value = !secret ? (saved?.value || initial) : "";
+    const placeholder = secret && saved?.saved ? `Saved value ending •••• ${saved.last4}` : `Enter ${label.toLowerCase()}`;
+    return `<label class="integration-field"><span>${label}</span><input type="${secret ? "password" : "text"}" name="${name}" value="${esc(value)}" autocomplete="${secret ? "new-password" : "off"}" placeholder="${esc(placeholder)}" aria-label="${esc(`${definition.label} ${label}`)}"><small>${secret ? (saved?.saved ? `Saved securely · ending ${esc(saved.last4)}` : "Not saved") : "Configuration"}</small></label>`;
   }).join("");
   const disabled = integrationBusy === id ? "disabled" : ""; const configured = record.status !== "Not configured";
-  const badge = ["Instagram", "Facebook", "X", "LinkedIn", "Blog"].includes(definition.label) ? channelBadge(definition.label) : `<span class="provider-mark">${id === "openai" ? "AI" : "G"}</span><span>${esc(definition.label)}</span>`;
-  return `<form class="integration-row" data-integration-form="${id}"><header><div class="integration-name">${badge}<small>${esc(definition.copy || "Add publishing credentials when this channel is ready.")}</small></div>${integrationStatus(record.status)}</header><div class="integration-fields">${fields}</div><footer><small>${record.updatedAt ? `Updated ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(record.updatedAt))}` : "Credentials are stored on the server only."}</small><div><button class="button primary" type="submit" ${disabled}>${integrationBusy === id ? "Saving…" : "Save"}</button><button class="button secondary" type="button" data-integration-test="${id}" ${!configured || disabled}>Test</button><button class="button danger ghost" type="button" data-integration-remove="${id}" ${!configured || disabled}>Remove</button></div></footer></form>`;
+  const channelName = id === "x" ? "X" : definition.label; const badge = ["Instagram", "Facebook", "X", "LinkedIn", "Blog"].includes(channelName) ? channelBadge(channelName) : `<span class="provider-mark">${record.custom ? (record.definition.type === "mcp" ? "M" : "API") : "AI"}</span><span>${esc(definition.label)}</span>`;
+  const setup = record.custom ? `<div class="integration-meta"><span>${esc(record.definition.category)}</span><span>${esc(record.definition.endpointUrl)}</span></div>` : `<div class="integration-meta"><span>Auth: ${esc(definition.auth)}</span><span>Permissions: ${esc(definition.permissions)}</span></div>`;
+  return `<form class="integration-row" data-integration-form="${id}"><header><div class="integration-name">${badge}<small>${esc(definition.copy || "Publishing connection")}</small></div>${integrationStatus(record.status)}</header>${setup}${fields ? `<div class="integration-fields">${fields}</div>` : '<p class="integration-no-auth">No credentials required for this connection.</p>'}<footer><small>${record.updatedAt ? `Updated ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(record.updatedAt))}` : "Secrets are encrypted on the server and never returned."}</small><div>${record.custom ? `<button class="button ghost" type="button" data-integration-edit="${id}">Edit setup</button>` : ""}<button class="button primary" type="submit" ${disabled}>${integrationBusy === id ? "Saving…" : "Save"}</button><button class="button secondary" type="button" data-integration-test="${id}" ${!configured || disabled}>Test</button><button class="button danger ghost" type="button" data-integration-remove="${id}" ${!configured || disabled}>Remove</button></div></footer></form>`;
 }
 function renderIntegrations(panel = document.querySelector("#settingsPanel")) {
   if (!panel) return;
@@ -226,9 +233,11 @@ function renderIntegrations(panel = document.querySelector("#settingsPanel")) {
     panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Manage generation and publishing credentials.</p></div></div><div class="integration-loading" role="status">Loading secure integrations…</div>`;
     loadIntegrations(); return;
   }
-  panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Keys stay on the server. Saved values are never returned to this browser.</p></div></div>
-    <section class="integration-group"><div class="integration-group-heading"><div><h3>AI Integrations</h3><p>Choose which configured provider the Generate button uses.</p></div><label><span>Default provider</span><select id="defaultProvider"><option value="openai" ${integrationVault.defaultProvider === "openai" ? "selected" : ""}>ChatGPT (OpenAI)</option><option value="gemini" ${integrationVault.defaultProvider === "gemini" ? "selected" : ""}>Gemini</option></select></label></div>${["openai", "gemini"].map(integrationRow).join("")}</section>
-    <section class="integration-group"><div class="integration-group-heading"><div><h3>Channel Integrations</h3><p>Save publishing credentials now or fill them in later.</p></div></div>${["instagram", "facebook", "x", "linkedin", "blog"].map(integrationRow).join("")}</section>`;
+  const custom = Object.values(integrationVault.integrations).filter((item) => item.custom);
+  panel.innerHTML = `<div class="card-heading integration-page-heading"><div><h2>Integrations</h2><p>Manage generation, publishing and external service connections from one place.</p></div><button class="button primary" id="addIntegration">+ Add Integration</button></div><div class="integration-security-note"><strong>Server-only secrets</strong><span>Keys and tokens are encrypted. After saving, WAVE shows only the last four characters.</span></div>
+    <section class="integration-group"><div class="integration-group-heading"><div><h3>Content Generation</h3><p>OpenAI is the confirmed provider used by WAVE's Generate button.</p></div></div>${integrationRow("openai")}</section>
+    <section class="integration-group"><div class="integration-group-heading"><div><h3>Publishing Channels</h3><p>Credential and permission setup for WAVE's confirmed publishing destinations.</p></div></div>${["instagram", "facebook", "x", "linkedin", "blog"].map(integrationRow).join("")}</section>
+    <section class="integration-group"><div class="integration-group-heading"><div><h3>Custom Integrations</h3><p>Add a public HTTPS API or remote MCP server when a new service is required.</p></div><button class="button secondary" id="addIntegrationSecondary">+ Add Integration</button></div>${custom.length ? custom.map((item) => integrationRow(item.id)).join("") : '<div class="integration-empty"><strong>No custom integrations yet</strong><p>Canva, Envato, Gemini and other services can be configured here later without treating them as confirmed today.</p></div>'}</section>`;
   bindIntegrationActions();
 }
 async function loadIntegrations() {
@@ -236,30 +245,60 @@ async function loadIntegrations() {
   catch (error) { const panel = document.querySelector("#settingsPanel"); if (panel) panel.innerHTML = `<div class="card-heading"><div><h2>Integrations</h2><p>Manage generation and publishing credentials.</p></div></div><div class="integration-error"><strong>Secure storage is unavailable</strong><p>${esc(error.message)}</p><button class="button secondary" id="retryIntegrations">Retry</button></div>`; document.querySelector("#retryIntegrations")?.addEventListener("click", () => { integrationVault = null; renderIntegrations(); }); }
 }
 function bindIntegrationActions() {
-  document.querySelector("#defaultProvider")?.addEventListener("change", async (event) => {
-    const previous = integrationVault.defaultProvider; event.target.disabled = true;
-    try { integrationVault = await apiRequest("/api/integrations", { method: "PATCH", body: JSON.stringify({ defaultProvider: event.target.value }) }); toast("Default AI provider saved."); }
-    catch (error) { integrationVault.defaultProvider = previous; toast(error.message, "error"); }
-    renderIntegrations();
-  });
+  document.querySelectorAll("#addIntegration, #addIntegrationSecondary").forEach((button) => button.addEventListener("click", () => openIntegrationSetup()));
+  document.querySelectorAll("[data-integration-edit]").forEach((button) => button.addEventListener("click", () => openIntegrationSetup(button.dataset.integrationEdit)));
   document.querySelectorAll("[data-integration-form]").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault(); const id = form.dataset.integrationForm; const credentials = Object.fromEntries([...new FormData(form)].filter(([, value]) => String(value).trim())); integrationBusy = id; renderIntegrations();
-    try { integrationVault = await apiRequest("/api/integrations", { method: "PUT", body: JSON.stringify({ id, credentials }) }); toast(`${integrationDefinitions[id].label} credentials saved.`); }
+    try { integrationVault = await apiRequest("/api/integrations", { method: "PUT", body: JSON.stringify({ id, credentials }) }); toast(`${integrationVault.integrations[id].label} saved.`); }
     catch (error) { toast(error.message, "error"); }
     integrationBusy = ""; renderIntegrations();
   }));
   document.querySelectorAll("[data-integration-test]").forEach((button) => button.addEventListener("click", async () => {
     const id = button.dataset.integrationTest; integrationBusy = id; renderIntegrations();
-    try { integrationVault = await apiRequest("/api/integrations", { method: "POST", body: JSON.stringify({ id, action: "test" }) }); toast(`${integrationDefinitions[id].label} verified.`); }
+    try { integrationVault = await apiRequest("/api/integrations", { method: "POST", body: JSON.stringify({ id, action: "test" }) }); toast(`${integrationVault.integrations[id].label} verified.`); }
     catch (error) { if (error.payload?.integrations) integrationVault = error.payload; toast(error.message, "error"); }
     integrationBusy = ""; renderIntegrations();
   }));
   document.querySelectorAll("[data-integration-remove]").forEach((button) => button.addEventListener("click", async () => {
-    const id = button.dataset.integrationRemove; if (!confirm(`Remove the saved ${integrationDefinitions[id].label} credentials?`)) return; integrationBusy = id; renderIntegrations();
-    try { integrationVault = await apiRequest(`/api/integrations?id=${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }); toast(`${integrationDefinitions[id].label} credentials removed.`); }
+    const id = button.dataset.integrationRemove; const label = integrationVault.integrations[id]?.label || "integration"; if (!confirm(`Remove ${label}? This deletes its saved setup and credentials.`)) return; integrationBusy = id; renderIntegrations();
+    try { integrationVault = await apiRequest(`/api/integrations?id=${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }); toast(`${label} removed.`); }
     catch (error) { toast(error.message, "error"); }
     integrationBusy = ""; renderIntegrations();
   }));
+}
+
+function openIntegrationSetup(id = "") {
+  const record = id ? integrationVault.integrations[id] : null; const setup = record?.definition || { label: "", type: "api", category: "other", endpointUrl: "", method: "GET", authType: "bearer", headerName: "X-API-Key", tokenUrl: "", scopes: "", transport: "streamable_http" };
+  const authFields = (customAuthFields[setup.authType] || []).map(([name, label, kind]) => { const saved = record?.fields?.[name]; return `<label class="field setup-auth-field" data-auth-field="${name}"><span>${label}</span><input name="credential_${name}" type="${kind === "secret" ? "password" : "text"}" value="${kind === "secret" ? "" : esc(saved?.value || "")}" placeholder="${saved?.saved ? `Saved value ending •••• ${esc(saved.last4)}` : `Enter ${label.toLowerCase()}`}"><small>${saved?.saved ? `Saved securely · ending ${esc(saved.last4)}` : "Stored only after you save"}</small></label>`; }).join("");
+  showModal(`<form id="integrationSetupForm"><div class="modal-header"><div><p class="eyebrow">Custom connection</p><h2>${id ? "Edit integration" : "Add integration"}</h2><p>Configure a remote API or MCP server. Saving a connection does not automatically add product-specific generation or publishing logic.</p></div><button class="icon-button" type="button" data-close aria-label="Close">×</button></div><div class="modal-body integration-setup-grid">
+    <label class="field setup-wide"><span>Integration name</span><input name="label" value="${esc(setup.label)}" placeholder="e.g. Canva" required></label>
+    <label class="field"><span>Connection type</span><select name="type"><option value="api" ${setup.type === "api" ? "selected" : ""}>REST API</option><option value="mcp" ${setup.type === "mcp" ? "selected" : ""}>Remote MCP server</option></select></label>
+    <label class="field"><span>Category</span><select name="category"><option value="ai" ${setup.category === "ai" ? "selected" : ""}>AI / generation</option><option value="channel" ${setup.category === "channel" ? "selected" : ""}>Publishing channel</option><option value="other" ${setup.category === "other" ? "selected" : ""}>Other service</option></select></label>
+    <label class="field setup-wide"><span>Endpoint URL</span><input name="endpointUrl" type="url" value="${esc(setup.endpointUrl)}" placeholder="https://api.example.com/v1/health" required><small>Public HTTPS only. Private-network and local endpoints are rejected.</small></label>
+    <label class="field" data-api-only><span>Test method</span><select name="method"><option ${setup.method === "GET" ? "selected" : ""}>GET</option><option ${setup.method === "POST" ? "selected" : ""}>POST</option></select></label>
+    <label class="field" data-mcp-only><span>MCP transport</span><select name="transport"><option value="streamable_http" ${setup.transport === "streamable_http" ? "selected" : ""}>Streamable HTTP</option><option value="sse" ${setup.transport === "sse" ? "selected" : ""}>Legacy SSE</option></select></label>
+    <label class="field"><span>Authentication</span><select name="authType"><option value="none" ${setup.authType === "none" ? "selected" : ""}>None</option><option value="bearer" ${setup.authType === "bearer" ? "selected" : ""}>Bearer / OAuth access token</option><option value="api_key" ${setup.authType === "api_key" ? "selected" : ""}>API key header</option><option value="basic" ${setup.authType === "basic" ? "selected" : ""}>Basic auth</option><option value="oauth2_client_credentials" ${setup.authType === "oauth2_client_credentials" ? "selected" : ""}>OAuth 2.0 client credentials</option></select></label>
+    <label class="field" data-api-key-only><span>API key header name</span><input name="headerName" value="${esc(setup.headerName)}" placeholder="X-API-Key"></label>
+    <label class="field setup-wide" data-oauth-only><span>OAuth token URL</span><input name="tokenUrl" type="url" value="${esc(setup.tokenUrl)}" placeholder="https://auth.example.com/oauth/token"></label>
+    <label class="field setup-wide" data-oauth-only><span>Scopes</span><input name="scopes" value="${esc(setup.scopes)}" placeholder="read write publish"><small>Space-separated permissions requested from the provider.</small></label>
+    <div class="setup-wide custom-credential-fields" id="customCredentialFields">${authFields}</div>
+  </div><div class="modal-footer"><button class="button ghost" type="button" data-close>Cancel</button><button class="button primary" type="submit">${id ? "Save changes" : "Add integration"}</button></div></form>`, "modal integration-setup-modal");
+  const form = document.querySelector("#integrationSetupForm");
+  const updateConditionalFields = () => {
+    const type = form.elements.type.value; const auth = form.elements.authType.value;
+    form.querySelectorAll("[data-api-only]").forEach((item) => item.hidden = type !== "api"); form.querySelectorAll("[data-mcp-only]").forEach((item) => item.hidden = type !== "mcp");
+    form.querySelectorAll("[data-api-key-only]").forEach((item) => item.hidden = auth !== "api_key"); form.querySelectorAll("[data-oauth-only]").forEach((item) => item.hidden = auth !== "oauth2_client_credentials");
+    const currentFields = customAuthFields[auth] || []; const container = form.querySelector("#customCredentialFields");
+    if (container.dataset.auth === auth) return; container.dataset.auth = auth;
+    container.innerHTML = currentFields.map(([name, label, kind]) => { const saved = record?.definition?.authType === auth ? record.fields?.[name] : null; return `<label class="field setup-auth-field"><span>${label}</span><input name="credential_${name}" type="${kind === "secret" ? "password" : "text"}" value="${kind === "secret" ? "" : esc(saved?.value || "")}" placeholder="${saved?.saved ? `Saved value ending •••• ${esc(saved.last4)}` : `Enter ${label.toLowerCase()}`}"><small>${saved?.saved ? `Saved securely · ending ${esc(saved.last4)}` : "Stored only after you save"}</small></label>`; }).join("") || '<p class="integration-no-auth">This connection does not require authentication credentials.</p>';
+  };
+  form.elements.type.addEventListener("change", updateConditionalFields); form.elements.authType.addEventListener("change", updateConditionalFields); updateConditionalFields();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = "Saving…";
+    const data = new FormData(form); const definition = Object.fromEntries([...data].filter(([key]) => !key.startsWith("credential_"))); const credentials = Object.fromEntries([...data].filter(([key, value]) => key.startsWith("credential_") && String(value).trim()).map(([key, value]) => [key.replace("credential_", ""), value]));
+    try { integrationVault = await apiRequest("/api/integrations", { method: id ? "PUT" : "POST", body: JSON.stringify(id ? { id, definition, credentials } : { action: "create", definition, credentials }) }); closeModal(true); renderIntegrations(); toast(`${definition.label} saved.`); }
+    catch (error) { button.disabled = false; button.textContent = id ? "Save changes" : "Add integration"; toast(error.message, "error"); }
+  });
 }
 function bindSettings(index) {
   document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = cleanValue(data.get("email")); state.profile.role = cleanValue(data.get("role")); save(); toast("Profile saved."); renderShell(); });
@@ -361,7 +400,7 @@ function bindGenerator() {
         return { ...draft, channel, format: generator.formats[channel], status: "Ready for Review", assets: [] };
       });
       const post = createPost({ topic: generator.topic, channels: generator.channels, channelDrafts, formats: generator.formats, date: generator.date, time: generator.time, extraInstructions: generator.extraInstructions, referenceLinks: generator.links.split("\n").map(cleanValue).filter(Boolean), referenceFiles: generator.files });
-      closeModal(); openPost(post.id); toast(`Drafts generated with ${generated.provider === "openai" ? "ChatGPT" : "Gemini"}.`);
+      closeModal(); openPost(post.id); toast("Drafts generated with OpenAI.");
     } catch (error) { button.disabled = false; button.textContent = "Generate drafts"; toast(error.message, "error"); }
   });
 }

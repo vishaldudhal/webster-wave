@@ -6,17 +6,19 @@ const topic = "Why growing businesses lose customers to digital friction";
 const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#255c44"/></svg>') };
 
 async function mockIntegrationApi(page) {
-  let vault = { defaultProvider: "openai", integrations: Object.fromEntries(["openai", "gemini", "instagram", "facebook", "x", "linkedin", "blog"].map((id) => [id, { id, status: "Not configured", updatedAt: "", fields: {} }])) };
+  let vault = { defaultProvider: "openai", integrations: Object.fromEntries(["openai", "instagram", "facebook", "x", "linkedin", "blog"].map((id) => [id, { id, label: id === "openai" ? "OpenAI (GPT)" : id === "x" ? "X (Twitter)" : id[0].toUpperCase() + id.slice(1), status: "Not configured", updatedAt: "", fields: {} }])) };
+  const secretNames = new Set(["apiKey", "accessToken", "clientSecret", "token", "password"]);
+  const fieldsFor = (credentials) => Object.fromEntries(Object.entries(credentials).map(([name, value]) => [name, secretNames.has(name) ? { saved: true, last4: String(value).slice(-4), secret: true } : { saved: true, value: String(value), secret: false }]));
   await page.route("**/api/integrations**", async (route) => {
     const request = route.request(); const method = request.method(); const body = request.postDataJSON?.() || {}; const url = new URL(request.url()); const id = body.id || url.searchParams.get("id");
-    if (method === "PATCH") vault.defaultProvider = body.defaultProvider;
-    if (method === "PUT") vault.integrations[id] = { ...vault.integrations[id], status: "Saved", updatedAt: new Date().toISOString(), fields: Object.fromEntries(Object.entries(body.credentials).map(([name, value]) => [name, { saved: true, last4: String(value).slice(-4) }])) };
+    if (method === "PUT") vault.integrations[id] = { ...vault.integrations[id], definition: body.definition || vault.integrations[id].definition, status: "Saved", updatedAt: new Date().toISOString(), fields: { ...vault.integrations[id].fields, ...fieldsFor(body.credentials) } };
     if (method === "POST") {
+      if (body.action === "create") { const customId = "custom_mock"; vault.integrations[customId] = { id: customId, custom: true, label: body.definition.label, definition: body.definition, status: "Saved", updatedAt: new Date().toISOString(), fields: fieldsFor(body.credentials) }; return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(vault) }); }
       const failed = id === "x" && vault.integrations[id].fields?.accessToken?.last4 === "fail";
       vault.integrations[id] = { ...vault.integrations[id], status: failed ? "Error" : "Verified", updatedAt: new Date().toISOString() };
       if (failed) return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ ...vault, error: "Verification failed. Check the saved credentials." }) });
     }
-    if (method === "DELETE") vault.integrations[id] = { ...vault.integrations[id], status: "Not configured", updatedAt: "", fields: {} };
+    if (method === "DELETE") { if (vault.integrations[id]?.custom) delete vault.integrations[id]; else vault.integrations[id] = { ...vault.integrations[id], status: "Not configured", updatedAt: "", fields: {} }; }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(vault) });
   });
   await page.route("**/api/generate", async (route) => {
@@ -163,20 +165,20 @@ test("calendar provides status icons, complete day details, Today and date gener
   await expect(page.locator("#publishDate")).toHaveValue(today);
 });
 
-test("integration manager saves, masks, tests and removes every provider", async ({ page }) => {
+test("integration manager saves, masks, tests and removes every confirmed provider", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Integrations", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "AI Integrations" })).toBeVisible();
-  await page.locator("#defaultProvider").selectOption("gemini");
-  await expect(page.locator("#defaultProvider")).toHaveValue("gemini");
-  for (const id of ["openai", "gemini", "instagram", "facebook", "x", "linkedin", "blog"]) {
-    const row = page.locator(`[data-integration-form="${id}"]`); const firstInput = row.locator("input").first();
-    await firstInput.fill(id === "blog" ? "https://blog.example.com/api" : `secret-${id}-1234`);
+  await expect(page.getByRole("heading", { name: "Content Generation" })).toBeVisible();
+  await expect(page.getByText("Gemini", { exact: true })).toHaveCount(0);
+  for (const id of ["openai", "instagram", "facebook", "x", "linkedin", "blog"]) {
+    const row = page.locator(`[data-integration-form="${id}"]`); const secretInput = row.locator('input[type="password"]').first();
+    if (id === "blog") await row.locator('[name="endpointUrl"]').fill("https://blog.example.com/api");
+    await secretInput.fill(`secret-${id}-1234`);
     await row.getByRole("button", { name: "Save" }).click();
     await expect(row.getByText("Saved", { exact: true })).toBeVisible();
-    await expect(firstInput).toHaveValue("");
-    await expect(firstInput).toHaveAttribute("placeholder", /Saved value ending/);
+    await expect(secretInput).toHaveValue("");
+    await expect(secretInput).toHaveAttribute("placeholder", /Saved value ending/);
     await row.getByRole("button", { name: "Test" }).click();
     await expect(row.getByText("Verified", { exact: true })).toBeVisible();
     page.once("dialog", (dialog) => dialog.accept());
@@ -184,12 +186,23 @@ test("integration manager saves, masks, tests and removes every provider", async
     await expect(row.getByText("Not configured", { exact: true })).toBeVisible();
   }
   const xRow = page.locator('[data-integration-form="x"]');
-  await xRow.locator("input").first().fill("invalid-token-fail"); await xRow.getByRole("button", { name: "Save" }).click(); await xRow.getByRole("button", { name: "Test" }).click();
+  await xRow.locator('input[type="password"]').first().fill("invalid-token-fail"); await xRow.getByRole("button", { name: "Save" }).click(); await xRow.getByRole("button", { name: "Test" }).click();
   await expect(xRow.getByText("Error", { exact: true })).toBeVisible();
-  const geminiRow = page.locator('[data-integration-form="gemini"]');
-  await geminiRow.locator("input").fill("gemini-key-1234"); await geminiRow.getByRole("button", { name: "Save" }).click();
+  const openaiRow = page.locator('[data-integration-form="openai"]');
+  await openaiRow.locator('input[type="password"]').fill("openai-key-1234"); await openaiRow.getByRole("button", { name: "Save" }).click();
   await generate(page, { LinkedIn: "Text post" });
-  await expect(page.locator(".toast")).toContainText("Gemini");
+  await expect(page.locator(".toast")).toContainText("OpenAI");
+});
+
+test("custom API and MCP setup can be added, edited, tested and removed", async ({ page }) => {
+  await start(page); await page.getByRole("button", { name: "Settings", exact: true }).click(); await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add Integration" }).first().click();
+  const modal = page.locator("#integrationSetupForm"); await modal.locator('[name="label"]').fill("Canva API"); await modal.locator('[name="endpointUrl"]').fill("https://api.canva.com/rest/v1/users/me"); await modal.locator('[name="authType"]').selectOption("bearer"); await modal.locator('[name="credential_token"]').fill("canva-private-7788");
+  await modal.getByRole("button", { name: "Add integration" }).click();
+  const row = page.locator('[data-integration-form="custom_mock"]'); await expect(row.getByText("Canva API", { exact: true })).toBeVisible(); await expect(row.locator('input[type="password"]')).toHaveAttribute("placeholder", /7788/);
+  await row.getByRole("button", { name: "Test" }).click(); await expect(row.getByText("Verified", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Edit setup" }).click(); await page.locator('#integrationSetupForm [name="type"]').selectOption("mcp"); await page.locator('#integrationSetupForm [name="endpointUrl"]').fill("https://mcp.example.com/mcp"); await page.locator('#integrationSetupForm').getByRole("button", { name: "Save changes" }).click();
+  await expect(row.getByText(/MCP/)).toBeVisible(); page.once("dialog", (dialog) => dialog.accept()); await row.getByRole("button", { name: "Remove" }).click(); await expect(row).toHaveCount(0);
 });
 
 test("settings toggles and brand guidelines still apply", async ({ page }) => {
@@ -211,7 +224,7 @@ for (const width of [1440, 1024, 768, 390]) {
     for (const route of ["Overview", "Posts", "Calendar", "Settings"]) {
       if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
       await page.getByRole("button", { name: route, exact: true }).click();
-      if (route === "Settings") { await page.getByRole("button", { name: "Integrations", exact: true }).click(); await expect(page.getByRole("heading", { name: "AI Integrations" })).toBeVisible(); }
+      if (route === "Settings") { await page.getByRole("button", { name: "Integrations", exact: true }).click(); await expect(page.getByRole("heading", { name: "Content Generation" })).toBeVisible(); }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     }
     if (width <= 768) await page.getByRole("button", { name: "Open navigation" }).click();
