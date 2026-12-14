@@ -26,7 +26,7 @@ async function mockIntegrationApi(page) {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(vault) });
   });
   await page.route("**/api/generate", async (route) => {
-    const body = route.request().postDataJSON(); const drafts = Object.entries(body.formats).map(([channel, format]) => channel === "Blog" ? { channel, format, title: body.topic, summary: "A practical summary", body: `${body.topic}\n\n${"Detailed practical guidance for growing businesses. ".repeat(30)}`, seoTitle: `${body.topic} | Webster Solutions`, seoDescription: "A practical guide.", slug: "digital-friction", caption: "", hashtags: "" } : { channel, format, caption: `${body.topic}\n\nAI-generated ${channel} guidance.`, hashtags: "#WebsterSolutions" });
+    const body = route.request().postDataJSON(); const drafts = Object.entries(body.formats).map(([channel, format]) => channel === "Blog" ? { channel, category: body.categories[channel], format, title: body.topic, summary: "A practical summary", body: `${body.topic}\n\n${"Detailed practical guidance for growing businesses. ".repeat(30)}`, seoTitle: `${body.topic} | Webster Solutions`, seoDescription: "A practical guide.", slug: "digital-friction", caption: "", hashtags: "" } : { channel, category: body.categories[channel], format, caption: `${body.topic}\n\nAI-generated ${channel} guidance.`, hashtags: "#WebsterSolutions" });
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ provider: vault.defaultProvider, drafts }) });
   });
 }
@@ -51,12 +51,12 @@ async function start(page, activities = [], settings = {}) {
   await mockIntegrationApi(page);
   await page.addInitScript(({ activities, settings }) => {
     localStorage.setItem("webster.wave.session.v1", "active");
-    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 15, profile: { name: "Control QA", email: "qa@webster.co.in", role: "Content Lead" }, settings: { notificationReviews: true, notificationPublishing: true, ...settings }, activities }));
+    localStorage.setItem("growth30.planner.v1", JSON.stringify({ schemaVersion: 16, profile: { name: "Control QA", email: "qa@webster.co.in", role: "Content Lead" }, settings: { notificationReviews: true, notificationPublishing: true, ...settings }, activities }));
   }, { activities, settings });
   await page.goto("/");
 }
 const oldPost = (id, title, date, channels, status = "Ready for Review") => ({ id, kind: "content", title, topic: title, date, time: "10:00", channels, channelDrafts: channels.map((channel) => ({ channel, status })) });
-async function generate(page, channels = { LinkedIn: "Carousel", Instagram: "Carousel" }) {
+async function generate(page, channels = { LinkedIn: "Carousel (PDF)", Instagram: "Carousel" }) {
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
   await page.locator("#postTopic").fill(topic);
   for (const [channel, format] of Object.entries(channels)) {
@@ -81,7 +81,7 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(15);
+  expect(stored.schemaVersion).toBe(16);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.profile.role).toBe("Social Media Manager");
   expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
@@ -102,24 +102,56 @@ test("overview metrics filter posts and quick actions remain compact", async ({ 
   expect(stored.activities).toHaveLength(3);
 });
 
-test("two-step generator exposes relevant formats, timezone and reference upload", async ({ page }) => {
+test("two-step generator uses per-channel categories and independent reference inputs", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Idea" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Content & channels" })).toBeVisible();
+  await expect(page.locator(".channel-chip.selected")).toHaveCount(0);
   await page.locator("#postTopic").fill(topic);
   await page.locator('[data-channel="LinkedIn"]').click();
+  await expect(page.locator('[data-category="LinkedIn"]')).toHaveValue("Case Studies (Client Portfolio)");
   await expect(page.locator('[data-format="LinkedIn"]')).toBeVisible();
-  await page.locator('[data-format="LinkedIn"]').selectOption("Document");
+  await page.locator('[data-category="LinkedIn"]').selectOption("Trends & Tools");
+  await page.locator('[data-format="LinkedIn"]').selectOption("Carousel (PDF)");
   await page.locator('[data-channel="Blog"]').click();
+  await expect(page.locator('[data-category="Blog"]')).toHaveValue("Educational");
   await expect(page.locator('[data-format="Blog"]')).toHaveValue("Article");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/Publishing timezone:/)).toBeVisible();
-  await page.locator("#referenceFiles").setInputFiles({ name: "brief.txt", mimeType: "text/plain", buffer: Buffer.from("brief") });
-  await expect(page.locator("#referenceFileList")).toContainText("brief.txt");
+  await expect(page.getByText("Share references for the style, tone, design or content you want WAVE to take inspiration from.")).toBeVisible();
+  await expect(page.getByText("Add the actual images, links or documents you want WAVE to use in your content.")).toBeVisible();
+  await page.locator("#creativeReferencesLinks").fill("https://example.com/style");
+  await page.locator("#creativeReferencesFiles").setInputFiles({ name: "style.txt", mimeType: "text/plain", buffer: Buffer.from("style") });
+  await page.locator("#contentToUseFiles").setInputFiles({ name: "brief.txt", mimeType: "text/plain", buffer: Buffer.from("brief") });
+  await expect(page.locator("#creativeReferencesFileList")).toContainText("style.txt");
+  await expect(page.locator("#contentToUseFileList")).toContainText("brief.txt");
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await page.locator('[data-review-tab="Assets"]').click();
   await expect(page.locator('[data-review-panel="Assets"] .asset-group').nth(0).locator(".asset-card")).toHaveCount(4);
   await expect(page.locator('[data-review-panel="Assets"] .asset-group').nth(1).locator(".asset-card")).toHaveCount(3);
+});
+
+test("content-to-use images become exact assets while creative references remain inspiration only", async ({ page }) => {
+  await start(page); await page.getByRole("button", { name: /Generate posts/ }).first().click(); await page.locator("#postTopic").fill(topic); await page.locator('[data-channel="Instagram"]').click(); await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#creativeReferencesFiles").setInputFiles({ ...imageFile, name: "inspiration.svg" });
+  await page.locator("#contentToUseFiles").setInputFiles({ ...imageFile, name: "use-this.svg" });
+  await page.getByRole("button", { name: "Generate drafts" }).click(); await page.locator('[data-review-tab="Assets"]').click();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0]); const assets = stored.channelDrafts[0].assets;
+  expect(assets).toHaveLength(1); expect(assets[0].name).toBe("use-this.svg"); expect(assets[0].source).toBe("content-to-use"); expect(assets[0].url).toContain("data:image/svg+xml");
+  await expect(page.locator('[data-review-panel="Assets"] .asset-info strong')).toHaveText("Content image 1");
+});
+
+test("generator layout stays spacious without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await start(page); await page.getByRole("button", { name: /Generate posts/ }).first().click(); await page.locator("#postTopic").fill(topic); await page.getByRole("button", { name: "Select all" }).click();
+  const modal = page.locator(".generator-modal"); expect((await modal.boundingBox()).width).toBeGreaterThan(850); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  const categoryBox = await page.locator('[data-category="Instagram"]').boundingBox(); const formatBox = await page.locator('[data-format="Instagram"]').boundingBox(); expect(categoryBox.y).toBe(formatBox.y); expect(categoryBox.x).toBeLessThan(formatBox.x);
+  await page.getByRole("button", { name: "Continue" }).click(); const panels = await page.locator(".reference-panel").all(); const first = await panels[0].boundingBox(); const second = await panels[1].boundingBox(); expect(first.y).toBe(second.y); expect(first.x).toBeLessThan(second.x);
+});
+
+test("generator remains aligned and navigable on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); await start(page); await page.getByRole("button", { name: /Generate posts/ }).first().click(); await page.locator("#postTopic").fill(topic); await page.locator('[data-channel="Instagram"]').click();
+  const category = await page.locator('[data-category="Instagram"]').boundingBox(); const format = await page.locator('[data-format="Instagram"]').boundingBox(); expect(category.y).toBe(format.y); expect(category.x).toBeLessThan(format.x); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Continue" }).click(); const panels = await page.locator(".reference-panel").all(); const first = await panels[0].boundingBox(); const second = await panels[1].boundingBox(); expect(second.y).toBeGreaterThan(first.y); await expect(page.locator(".generator-modal .modal-footer")).toBeVisible();
 });
 
 test("dedicated editor handles previews, independent approval, scheduling and asset deletion", async ({ page }) => {
@@ -147,7 +179,7 @@ test("dedicated editor handles previews, independent approval, scheduling and as
 });
 
 test("caption and creative regeneration are independent and uploads still work", async ({ page }) => {
-  await start(page); await generate(page, { Instagram: "Feed image" });
+  await start(page); await generate(page, { Instagram: "Feed post" });
   const original = await page.locator('[data-copy="caption"]').inputValue();
   await page.getByRole("button", { name: "Regenerate caption" }).click();
   await expect(page.locator('[data-copy="caption"]')).not.toHaveValue(original);

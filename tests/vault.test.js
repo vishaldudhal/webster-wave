@@ -38,11 +38,19 @@ test("provider tests use credentials server-side", async () => {
 
 test("generation uses confirmed OpenAI configuration without returning its key", async () => {
   const vault = { defaultProvider: "openai", integrations: { openai: { status: "Verified", credentials: { apiKey: "openai-private", model: "gpt-4.1-mini" } } } };
-  const output = await generateWithProvider(vault, { topic: "A useful topic", formats: { LinkedIn: "Text post" }, brandGuidelines: {} }, async (url) => {
-    assert.match(url, /openai\.com/);
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ drafts: [{ channel: "LinkedIn", caption: "Draft" }] }) } }] }), { status: 200 });
+  let requestBody;
+  const output = await generateWithProvider(vault, { topic: "A useful topic", channels: ["LinkedIn"], categories: { LinkedIn: "Educational" }, formats: { LinkedIn: "Text post" }, creativeReferences: { links: [], files: [{ name: "style.png", type: "image/png", size: 4, dataUrl: "data:image/png;base64,dGVzdA==" }] }, contentToUse: { links: [], files: [{ name: "brief.pdf", type: "application/pdf", size: 4, dataUrl: "data:application/pdf;base64,dGVzdA==" }] }, brandGuidelines: {} }, async (url, options) => {
+    assert.match(url, /openai\.com\/v1\/responses/); requestBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({ output: [{ content: [{ type: "output_text", text: JSON.stringify({ drafts: [{ channel: "LinkedIn", category: "Educational", format: "Text post", caption: "Draft" }] }) }] }] }), { status: 200 });
   });
+  const content = requestBody.input[0].content; assert.equal(content.some((item) => item.type === "input_image"), true); assert.equal(content.some((item) => item.type === "input_file"), true); assert.match(content[0].text, /inspiration only/); assert.match(content[0].text, /source material/);
   assert.equal(output.provider, "openai"); assert.equal(output.drafts[0].caption, "Draft"); assert.equal(JSON.stringify(output).includes("openai-private"), false);
+});
+
+test("generation blocks private reference URLs before calling OpenAI", async () => {
+  const vault = { integrations: { openai: { credentials: { apiKey: "openai-private" } } } }; let providerCalled = false;
+  await assert.rejects(() => generateWithProvider(vault, { topic: "A detailed useful topic", channels: ["Blog"], categories: { Blog: "Educational" }, formats: { Blog: "Article" }, creativeReferences: { links: "https://localhost/private", files: [] }, contentToUse: { links: [], files: [] } }, async () => { providerCalled = true; return new Response("{}", { status: 200 }); }), /public HTTPS reference URL/);
+  assert.equal(providerCalled, false);
 });
 
 test("integration API handles built-in and custom API connections without returning secrets", async () => {

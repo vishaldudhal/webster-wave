@@ -1,6 +1,6 @@
-import { DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
+import { CONTENT_CATEGORIES, DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const clean = (value) => String(value ?? "").trim();
 const nowIso = () => new Date().toISOString();
@@ -19,10 +19,10 @@ export const DEFAULT_BRAND_GUIDELINES = {
 
 const formatSpec = (channel, format) => {
   if (channel === "Blog") return { count: 3, width: 1600, height: 900, label: "Inline image" };
-  if (["Text post", "Thread"].includes(format)) return { count: 0, width: 0, height: 0, label: "" };
-  if (channel === "LinkedIn") return { count: ["Carousel", "Document"].includes(format) ? 4 : 1, width: 1080, height: 1080, label: format === "Document" ? "PDF page" : "Carousel slide" };
+  if ((channel === "LinkedIn" && format === "Text post") || (channel === "X" && ["Post", "Text post", "Thread"].includes(format))) return { count: 0, width: 0, height: 0, label: "" };
+  if (channel === "LinkedIn") return { count: ["Carousel", "Carousel (PDF)", "Document"].includes(format) ? 4 : 1, width: 1080, height: format === "Video" ? 1920 : 1080, label: ["Document", "Carousel (PDF)"].includes(format) ? "PDF page" : format === "Video" ? "Video cover" : "Image" };
   if (channel === "Instagram") return { count: format === "Carousel" ? 4 : 1, width: 1080, height: ["Story", "Reel"].includes(format) ? 1920 : 1350, label: format === "Carousel" ? "Carousel slide" : `${format} creative` };
-  if (channel === "Facebook") return { count: format === "Carousel" ? 3 : 1, width: format === "Reel" ? 1080 : 1200, height: format === "Reel" ? 1920 : 630, label: format === "Carousel" ? "Carousel card" : `${format} creative` };
+  if (channel === "Facebook") return { count: format === "Carousel" ? 3 : 1, width: ["Video/Reel", "Reel", "Story"].includes(format) ? 1080 : 1200, height: ["Video/Reel", "Reel", "Story"].includes(format) ? 1920 : 630, label: format === "Carousel" ? "Carousel card" : `${format} creative` };
   return { count: 1, width: 1600, height: 900, label: "Post image" };
 };
 
@@ -36,7 +36,7 @@ function generatedVisual(topic, channel, index, width, height, revision = 0) {
 function assetsFor(channel, format, post, saved = []) {
   if (saved.length) return saved.map((asset) => ({ ...asset, id: asset.id || uid(), status: asset.url ? (asset.status || "ready") : "missing" }));
   const spec = formatSpec(channel, format);
-  return Array.from({ length: spec.count }, (_, index) => ({ id: uid(), role: channel === "Blog" && index === 0 ? "Featured image" : `${spec.label} ${channel === "Blog" ? index : index + 1}`, width: spec.width, height: spec.height, type: channel === "LinkedIn" && format === "Document" ? "pdf-page" : "image", url: generatedVisual(post.topic || post.title, channel, index, spec.width, spec.height), status: "ready", name: `${slugify(post.topic || post.title) || "wave"}-${channel.toLowerCase()}-${index + 1}.svg` }));
+  return Array.from({ length: spec.count }, (_, index) => ({ id: uid(), role: channel === "Blog" && index === 0 ? "Featured image" : `${spec.label} ${channel === "Blog" ? index : index + 1}`, width: spec.width, height: spec.height, type: channel === "LinkedIn" && ["Document", "Carousel (PDF)"].includes(format) ? "pdf-page" : "image", url: generatedVisual(post.topic || post.title, channel, index, spec.width, spec.height), status: "ready", name: `${slugify(post.topic || post.title) || "wave"}-${channel.toLowerCase()}-${index + 1}.svg` }));
 }
 function splitCopy(text = "") { const hashtags = (String(text).match(/#[\w-]+/g) || []).join(" "); return { caption: String(text).replace(/(?:\s*#[\w-]+)+\s*$/g, "").trim(), hashtags }; }
 function generatedCopy(channel, topic, brand, instructions = "") {
@@ -52,8 +52,8 @@ function blogBody(topic, brand) {
   return `${subject}\n\nDigital improvement creates value when it solves a specific business problem. For ${audience.toLowerCase()}, that usually means reducing friction, clarifying decisions and making important work easier to repeat.\n\nWhy this matters\n\nCustomers notice uncertainty before teams see it in reports. A confusing page, a slow hand-off or an unclear next step can weaken confidence and reduce conversion. The first task is to find the moment where progress slows down.\n\nStart with evidence\n\nReview the full journey from first contact to completed action. Speak with the people who use the process, inspect behavioural data and record the questions that appear repeatedly. This creates a useful problem statement instead of a list of assumptions.\n\nPrioritise the highest-value constraint\n\nChoose the improvement that removes the most friction for the least operational complexity. Define a measurable outcome, ship a focused change and compare the result with the original baseline.\n\nBuild a repeatable improvement loop\n\nStrong digital systems are not one-time projects. They improve through a steady cycle of observation, prioritisation, delivery and measurement. Document what changed and what the team learned so the next decision becomes faster and better informed.\n\nHow Webster Solutions can help\n\n${clean(brand.company)} Our expertise includes ${clean(brand.services).toLowerCase()}\n\n${clean(brand.callsToAction)}`;
 }
 function draftFor(channel, post, saved = {}, brand = DEFAULT_BRAND_GUIDELINES) {
-  const oldCopy = (post.contentOutput?.platformCopy || []).find((item) => item.channel === channel)?.text || ""; const parts = splitCopy(oldCopy); const topic = post.topic || post.title; const format = clean(saved.format || post.formats?.[channel]) || POST_FORMATS[channel][0];
-  const base = { channel, format, caption: clean(saved.caption) || parts.caption || generatedCopy(channel, topic, brand, post.extraInstructions), hashtags: clean(saved.hashtags) || parts.hashtags || (channel === "X" ? "#DigitalGrowth" : `#WebsterSolutions #${channel.replace(/\W/g, "")} #DigitalGrowth`), link: clean(saved.link), status: ["Approved", "Scheduled", "Published"].includes(saved.status) ? saved.status : "Ready for Review", assets: [] };
+  const oldCopy = (post.contentOutput?.platformCopy || []).find((item) => item.channel === channel)?.text || ""; const parts = splitCopy(oldCopy); const topic = post.topic || post.title; const format = clean(saved.format || post.formats?.[channel]) || POST_FORMATS[channel][0]; const category = clean(saved.category || post.categories?.[channel]) || CONTENT_CATEGORIES[channel][0];
+  const base = { channel, category, format, caption: clean(saved.caption) || parts.caption || generatedCopy(channel, topic, brand, post.extraInstructions), hashtags: clean(saved.hashtags) || parts.hashtags || (channel === "X" ? "#DigitalGrowth" : `#WebsterSolutions #${channel.replace(/\W/g, "")} #DigitalGrowth`), link: clean(saved.link), status: ["Approved", "Scheduled", "Published"].includes(saved.status) ? saved.status : "Ready for Review", assets: [] };
   base.assets = assetsFor(channel, format, post, saved.assets || (post.contentOutput?.assets || []).filter((asset) => clean(asset.channel).includes(channel)));
   if (channel === "Blog") Object.assign(base, { title: clean(saved.title) || topic, summary: clean(saved.summary) || `A practical guide to ${String(topic).toLowerCase()} for teams that want clearer decisions and measurable digital progress.`, body: clean(saved.body) || blogBody(topic, brand), seoTitle: clean(saved.seoTitle) || `${topic} | Webster Solutions`, seoDescription: clean(saved.seoDescription) || `Learn a practical approach to ${String(topic).toLowerCase()} from Webster Solutions.`, slug: clean(saved.slug) || slugify(topic) });
   return base;
@@ -63,7 +63,8 @@ export function deriveStatus(post) { const drafts = post.channelDrafts || []; if
 export function normalizePost(post = {}, brand = DEFAULT_BRAND_GUIDELINES) {
   const legacyChannels = (post.publicationTargets || []).map((target) => target.channel); const channels = [...new Set((post.channels || legacyChannels).filter((channel) => MARKETING_CHANNELS.includes(channel)))];
   const channelDrafts = channels.map((channel) => { const saved = { ...((post.channelDrafts || []).find((draft) => draft.channel === channel) || {}) }; const legacy = (post.publicationTargets || []).find((target) => target.channel === channel); if (!saved.status && legacy?.status) saved.status = legacy.status; return draftFor(channel, post, saved, brand); });
-  return { id: post.id || uid(), kind: "content", title: clean(post.title || post.topic) || "Untitled post", topic: clean(post.topic || post.title) || "Untitled post", date: clean(post.date), time: clean(post.time), extraInstructions: clean(post.extraInstructions || post.additionalDetails), referenceLinks: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [], referenceFiles: Array.isArray(post.referenceFiles) ? post.referenceFiles : [], channels, channelDrafts, contentStatus: deriveStatus({ channelDrafts }), createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso() };
+  const legacyReferences = { links: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [], files: Array.isArray(post.referenceFiles) ? post.referenceFiles : [] };
+  return { id: post.id || uid(), kind: "content", title: clean(post.title || post.topic) || "Untitled post", topic: clean(post.topic || post.title) || "Untitled post", date: clean(post.date), time: clean(post.time), extraInstructions: clean(post.extraInstructions || post.additionalDetails), creativeReferences: post.creativeReferences || legacyReferences, contentToUse: post.contentToUse || { links: [], files: [] }, channels, channelDrafts, contentStatus: deriveStatus({ channelDrafts }), createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso() };
 }
 function initialState(profile = {}) {
   const legacyRole = clean(profile.role);
@@ -95,5 +96,5 @@ export function schedulePost(id) { const post = findPost(id); const check = canS
 export function publishPost(id) { const post = findPost(id); if (!post) return null; post.channelDrafts.forEach((draft) => { draft.status = "Published"; }); post.contentStatus = "Published"; save(); return post; }
 export function duplicatePost(id) { const source = findPost(id); if (!source) return null; const copy = normalizePost({ ...structuredClone(source), id: uid(), title: `${source.title} (copy)`, topic: `${source.topic} (copy)`, date: "", time: "", createdAt: nowIso(), updatedAt: nowIso(), channelDrafts: source.channelDrafts.map((draft) => ({ ...draft, status: "Ready for Review", assets: draft.assets.map((asset) => ({ ...asset, id: uid() })) })) }, state.settings.brandGuidelines); state.activities.unshift(copy); save(); return copy; }
 export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
-export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.4.0", exportedAt: nowIso(), data: state }, null, 2); }
+export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.7.0", exportedAt: nowIso(), data: state }, null, 2); }
 export function restoreBackup(text) { const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state; }

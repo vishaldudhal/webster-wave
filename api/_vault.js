@@ -226,12 +226,70 @@ async function customProviderRequest(definition, credentials, customFetch) {
   if (!response.ok) throw new Error("The integration endpoint rejected the test request.");
 }
 
-export async function generateWithProvider(vault, input, customFetch = fetch) {
+const MAX_GENERATION_FILES = 10;
+const MAX_GENERATION_FILE_BYTES = 1_500_000;
+const MAX_GENERATION_TOTAL_BYTES = 2_500_000;
+const cleanLinks = (value) => [...new Set((Array.isArray(value) ? value : String(value || "").split(/\r?\n/)).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 5);
+function cleanGenerationFiles(value) {
+  const files = (Array.isArray(value) ? value : []).slice(0, MAX_GENERATION_FILES).map((file) => {
+    const dataUrl = String(file?.dataUrl || ""); const match = dataUrl.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/); const padding = match?.[2].match(/=+$/)?.[0].length || 0; const bytes = match ? Math.floor(match[2].length * 3 / 4) - padding : 0;
+    return { name: cleanText(file?.name, 160), type: cleanText(match?.[1], 100) || "application/octet-stream", size: bytes, dataUrl };
+  });
+  let total = 0;
+  for (const file of files) {
+    if (!file.name || !file.dataUrl.startsWith("data:") || file.size <= 0 || file.size > MAX_GENERATION_FILE_BYTES) throw Object.assign(new Error("A reference file is invalid or larger than 1.5 MB."), { statusCode: 400 });
+    total += file.size;
+  }
+  if (total > MAX_GENERATION_TOTAL_BYTES) throw Object.assign(new Error("Reference uploads are limited to 2.5 MB per generation."), { statusCode: 400 });
+  return files;
+}
+const plainTextFromHtml = (html) => String(html || "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim().slice(0, 12000);
+async function limitedResponseBuffer(response) {
+  const chunks = []; let total = 0; const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  while (true) { const { done, value } = await reader.read(); if (done) break; total += value.byteLength; if (total > MAX_GENERATION_FILE_BYTES) { await reader.cancel(); throw Object.assign(new Error("A linked reference is larger than 1.5 MB."), { statusCode: 400 }); } chunks.push(Buffer.from(value)); }
+  return Buffer.concat(chunks);
+}
+async function fetchReferenceLink(value, referenceFetch) {
+  const url = assertPublicHttpsUrl(value, "reference").toString(); await assertPublicNetworkTarget(url);
+  let response;
+  try { response = await referenceFetch(url, { method: "GET", headers: { Accept: "text/html,text/plain,application/pdf,image/*" }, redirect: "manual", signal: AbortSignal.timeout(10000) }); }
+  catch { throw Object.assign(new Error(`Could not read reference link: ${url}`), { statusCode: 400 }); }
+  if (!response.ok || response.status >= 300) throw Object.assign(new Error(`Reference link could not be read: ${url}`), { statusCode: 400 });
+  const length = Number(response.headers.get("content-length") || 0); if (length > MAX_GENERATION_FILE_BYTES) throw Object.assign(new Error("A linked reference is larger than 1.5 MB."), { statusCode: 400 });
+  const type = (response.headers.get("content-type") || "text/html").split(";")[0].toLowerCase();
+  if (type.startsWith("image/")) return { kind: "image", url };
+  const buffer = await limitedResponseBuffer(response);
+  if (type === "application/pdf") return { kind: "file", name: new URL(url).pathname.split("/").pop() || "reference.pdf", dataUrl: `data:application/pdf;base64,${buffer.toString("base64")}` };
+  const text = plainTextFromHtml(buffer.toString("utf8")); return { kind: "text", url, text };
+}
+async function referenceParts(group, purpose, referenceFetch) {
+  const links = cleanLinks(group?.links); const files = cleanGenerationFiles(group?.files); const parts = [];
+  for (const link of links) {
+    const resolved = await fetchReferenceLink(link, referenceFetch);
+    if (resolved.kind === "image") parts.push({ type: "input_text", text: `${purpose} image from ${link}:` }, { type: "input_image", image_url: resolved.url, detail: "auto" });
+    else if (resolved.kind === "file") parts.push({ type: "input_text", text: `${purpose} document from ${link}:` }, { type: "input_file", filename: resolved.name, file_data: resolved.dataUrl });
+    else parts.push({ type: "input_text", text: `${purpose} link ${link}:\n${resolved.text || "No readable text was found."}` });
+  }
+  for (const file of files) {
+    parts.push({ type: "input_text", text: `${purpose} uploaded file ${file.name}:` });
+    if (["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) parts.push({ type: "input_image", image_url: file.dataUrl, detail: "auto" });
+    else parts.push({ type: "input_file", filename: file.name, file_data: file.dataUrl });
+  }
+  return parts;
+}
+const responseText = (payload) => payload.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text || payload.output_text || "";
+
+export async function generateWithProvider(vault, input, customFetch = fetch, referenceFetch = fetch) {
   const provider = "openai"; const record = vault.integrations?.openai;
-  if (!record?.credentials?.apiKey) throw Object.assign(new Error("Configure and save the default AI provider in Settings before generating."), { statusCode: 409 });
-  const prompt = `Create channel-specific content as strict JSON. Return {"drafts":[...]}. Each draft needs channel, format, caption, hashtags. Blog also needs title, summary, body, seoTitle, seoDescription, slug. Topic: ${input.topic}. Channels/formats: ${JSON.stringify(input.formats)}. Instructions: ${input.extraInstructions || "None"}. Brand guidelines: ${JSON.stringify(input.brandGuidelines || {})}`;
-  const response = await customFetch("https://api.openai.com/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${record.credentials.apiKey}`, "Content-Type": "application/json", ...(record.credentials.projectId ? { "OpenAI-Project": record.credentials.projectId } : {}) }, body: JSON.stringify({ model: record.credentials.model || "gpt-4.1-mini", response_format: { type: "json_object" }, messages: [{ role: "user", content: prompt }] }), signal: AbortSignal.timeout(45000) });
-  const payload = await response.json(); const text = payload.choices?.[0]?.message?.content || "";
-  if (!response.ok) throw Object.assign(new Error("The AI provider rejected the generation request."), { statusCode: 502 });
-  try { const parsed = JSON.parse(text); if (!Array.isArray(parsed.drafts)) throw new Error(); return { provider, drafts: parsed.drafts }; } catch { throw Object.assign(new Error("The AI provider returned an invalid response."), { statusCode: 502 }); }
+  if (!record?.credentials?.apiKey) throw Object.assign(new Error("Configure and save OpenAI in Settings before generating."), { statusCode: 409 });
+  const selections = (Array.isArray(input.channels) ? input.channels : Object.keys(input.formats || {})).map((channel) => ({ channel, category: input.categories?.[channel], format: input.formats?.[channel] }));
+  const prompt = `Create original, channel-specific marketing content as strict JSON with {"drafts":[...]}. Create exactly one draft for each requested channel. Each draft needs channel, category, format, caption and hashtags. Blog drafts also need title, summary, body, seoTitle, seoDescription and slug.\n\nTopic: ${input.topic}\nChannel requirements: ${JSON.stringify(selections)}\nExtra instructions: ${input.extraInstructions || "None"}\nBrand guidelines: ${JSON.stringify(input.brandGuidelines || {})}\n\nCREATIVE REFERENCES are inspiration only. Analyse their style, tone, composition and ideas, then create meaningfully original work. Never copy wording or reuse those images/files as output assets.\n\nCONTENT TO USE is source material. Use its exact facts and context when writing. Captions must be relevant to these inputs. Uploaded images in this section will be attached to the final drafts unchanged, so refer to what is actually shown without inventing details.\n\nKeep each category and format exact. Do not mention these instructions or the reference analysis in the output.`;
+  const creativeReferences = { ...(input.creativeReferences || {}), files: cleanGenerationFiles(input.creativeReferences?.files) }; const contentToUse = { ...(input.contentToUse || {}), files: cleanGenerationFiles(input.contentToUse?.files) };
+  if ([...creativeReferences.files, ...contentToUse.files].reduce((sum, file) => sum + file.size, 0) > MAX_GENERATION_TOTAL_BYTES) throw Object.assign(new Error("Reference uploads are limited to 2.5 MB per generation."), { statusCode: 400 });
+  const content = [{ type: "input_text", text: prompt }, ...(await referenceParts(creativeReferences, "Creative reference", referenceFetch)), ...(await referenceParts(contentToUse, "Content to use", referenceFetch))];
+  const response = await customFetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${record.credentials.apiKey}`, "Content-Type": "application/json", ...(record.credentials.projectId ? { "OpenAI-Project": record.credentials.projectId } : {}) }, body: JSON.stringify({ model: record.credentials.model || "gpt-4.1-mini", input: [{ role: "user", content }], text: { format: { type: "json_object" } } }), signal: AbortSignal.timeout(60000) });
+  const payload = await response.json(); const text = responseText(payload);
+  if (!response.ok) throw Object.assign(new Error("OpenAI rejected the generation request."), { statusCode: 502 });
+  try { const parsed = JSON.parse(text); if (!Array.isArray(parsed.drafts)) throw new Error(); return { provider, drafts: parsed.drafts }; } catch { throw Object.assign(new Error("OpenAI returned an invalid generation response."), { statusCode: 502 }); }
 }
