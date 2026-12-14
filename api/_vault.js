@@ -45,7 +45,9 @@ const decrypt = (value, env) => {
 const supabaseRequest = async (path, options, env) => {
   const url = `${requiredEnv("SUPABASE_URL", env).replace(/\/$/, "")}/rest/v1/${path}`;
   const serviceRole = requiredEnv("SUPABASE_SERVICE_ROLE_KEY", env);
-  const response = await fetch(url, { ...options, headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json", ...(options.headers || {}) } });
+  let response;
+  try { response = await fetch(url, { ...options, signal: AbortSignal.timeout(10000), headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json", ...(options.headers || {}) } }); }
+  catch { throw Object.assign(new Error("Credential storage timed out. Please retry."), { statusCode: 503 }); }
   if (!response.ok) throw Object.assign(new Error("Credential storage is unavailable."), { statusCode: 503 });
   return response;
 };
