@@ -6,6 +6,10 @@ const topic = "Why growing businesses lose customers to digital friction";
 const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#255c44"/></svg>') };
 
 async function mockIntegrationApi(page) {
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "DELETE") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: "admin-user", email: "admin@example.com" } }) });
+  });
   let vault = { defaultProvider: "openai", integrations: Object.fromEntries(["openai", "instagram", "facebook", "x", "linkedin", "blog"].map((id) => [id, { id, label: id === "openai" ? "OpenAI (GPT)" : id === "x" ? "X (Twitter)" : id[0].toUpperCase() + id.slice(1), status: "Not configured", updatedAt: "", fields: {} }])) };
   const secretNames = new Set(["apiKey", "accessToken", "clientSecret", "token", "password"]);
   const fieldsFor = (credentials) => Object.fromEntries(Object.entries(credentials).map(([name, value]) => [name, secretNames.has(name) ? { saved: true, last4: String(value).slice(-4), secret: true } : { saved: true, value: String(value), secret: false }]));
@@ -26,6 +30,22 @@ async function mockIntegrationApi(page) {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ provider: vault.defaultProvider, drafts }) });
   });
 }
+
+test("administrator signs in with email and password and can sign out", async ({ page }) => {
+  let authenticated = false;
+  await page.route("**/api/session", async (route) => {
+    const method = route.request().method(); const body = route.request().postDataJSON?.() || {};
+    if (method === "GET" && !authenticated) return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Your session has expired. Sign in again." }) });
+    if (method === "POST" && (body.email !== "admin@example.com" || body.password !== "correct-password")) return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Invalid email or password." }) });
+    if (method === "POST") authenticated = true;
+    if (method === "DELETE") { authenticated = false; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }); }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: "admin-user", email: "admin@example.com" } }) });
+  });
+  await page.goto("/"); await expect(page.getByRole("heading", { name: "Sign in to WAVE" })).toBeVisible();
+  await page.locator("#loginEmail").fill("admin@example.com"); await page.locator("#loginPassword").fill("wrong"); await page.getByRole("button", { name: "Sign in" }).click(); await expect(page.getByRole("alert")).toHaveText("Invalid email or password.");
+  await page.locator("#loginPassword").fill("correct-password"); await page.getByRole("button", { name: "Sign in" }).click(); await expect(page.getByRole("button", { name: "Overview", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click(); await expect(page.getByRole("heading", { name: "Sign in to WAVE" })).toBeVisible();
+});
 
 async function start(page, activities = [], settings = {}) {
   await mockIntegrationApi(page);

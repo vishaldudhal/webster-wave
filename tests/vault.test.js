@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanCustomDefinition, generateWithProvider, loadVault, publicVault, saveVault, verifyIntegration } from "../api/_vault.js";
 import integrationsHandler from "../api/integrations.js";
+import sessionHandler from "../api/session.js";
 
 const env = {
   SUPABASE_URL: "https://wave.supabase.test",
@@ -48,6 +49,7 @@ test("integration API handles built-in and custom API connections without return
   const originalFetch = global.fetch; const originalEnv = { ...process.env }; const memory = new Map();
   Object.assign(process.env, env, { WAVE_ALLOWED_ORIGIN: "https://wave.test", NODE_ENV: "test" });
   global.fetch = async (url, options = {}) => {
+    if (String(url).includes("/auth/v1/user")) return new Response(JSON.stringify({ id: "admin-user", email: "admin@example.com" }), { status: 200 });
     if (String(url).startsWith(env.SUPABASE_URL)) {
       if (options.method === "POST") { const row = JSON.parse(options.body); memory.set(row.vault_id, row.encrypted_payload); return new Response("", { status: 201 }); }
       const key = decodeURIComponent(new URL(url).searchParams.get("vault_id").replace("eq.", ""));
@@ -62,7 +64,8 @@ test("integration API handles built-in and custom API connections without return
     await integrationsHandler(req, res); return result;
   };
   try {
-    const listed = await call("GET"); const cookie = listed.headers["Set-Cookie"].split(";")[0]; assert.equal(listed.statusCode, 200);
+    const unauthorized = await call("GET"); assert.equal(unauthorized.statusCode, 401);
+    const cookie = "wave_access=valid-admin-token"; const listed = await call("GET", {}, {}, cookie); assert.equal(listed.statusCode, 200);
     const saved = await call("PUT", { id: "openai", credentials: { apiKey: "sk-never-return-4321" } }, {}, cookie);
     assert.equal(saved.payload.integrations.openai.status, "Saved"); assert.equal(saved.payload.integrations.openai.fields.apiKey.last4, "4321"); assert.equal(JSON.stringify(saved.payload).includes("sk-never-return"), false);
     const tested = await call("POST", { id: "openai", action: "test" }, {}, cookie); assert.equal(tested.payload.integrations.openai.status, "Verified");
@@ -74,6 +77,28 @@ test("integration API handles built-in and custom API connections without return
     const publicConnection = await call("POST", { action: "create", definition: { label: "Public MCP", type: "mcp", category: "other", endpointUrl: "https://example.com/mcp", transport: "streamable_http", authType: "none" }, credentials: {} }, {}, cookie);
     const publicMcp = Object.values(publicConnection.payload.integrations).find((item) => item.label === "Public MCP"); const publicTest = await call("POST", { id: publicMcp.id, action: "test" }, {}, cookie); assert.equal(publicTest.payload.integrations[publicMcp.id].status, "Verified");
     const removed = await call("DELETE", {}, { id: "openai" }, cookie); assert.equal(removed.payload.integrations.openai.status, "Not configured");
+  } finally { global.fetch = originalFetch; process.env = originalEnv; }
+});
+
+test("session API signs in, restores and clears an HttpOnly admin session", async () => {
+  const originalFetch = global.fetch; const originalEnv = { ...process.env };
+  Object.assign(process.env, env, { WAVE_ALLOWED_ORIGIN: "https://wave.test", NODE_ENV: "test" });
+  global.fetch = async (url, options = {}) => {
+    if (String(url).includes("grant_type=password")) return new Response(JSON.stringify({ access_token: "access-secret", refresh_token: "refresh-secret", expires_in: 3600, user: { id: "admin-user", email: "admin@example.com" } }), { status: 200 });
+    if (String(url).includes("/auth/v1/user")) return new Response(JSON.stringify({ id: "admin-user", email: "admin@example.com" }), { status: 200 });
+    if (String(url).includes("/auth/v1/logout")) return new Response("{}", { status: 204 });
+    return new Response("{}", { status: 500 });
+  };
+  const call = async (method, body = {}, cookie = "") => {
+    const result = { statusCode: 0, payload: null, headers: {} }; const req = { method, body, headers: { origin: "https://wave.test", host: "wave.test", cookie } };
+    const res = { getHeader: (key) => result.headers[key], setHeader: (key, value) => { result.headers[key] = value; }, status: (code) => { result.statusCode = code; return res; }, json: (payload) => { result.payload = payload; return res; } };
+    await sessionHandler(req, res); return result;
+  };
+  try {
+    const signedIn = await call("POST", { email: "admin@example.com", password: "not-returned" }); assert.equal(signedIn.statusCode, 200); assert.equal(signedIn.payload.user.email, "admin@example.com"); assert.equal(JSON.stringify(signedIn.payload).includes("secret"), false);
+    assert.equal(signedIn.headers["Set-Cookie"].length, 2); assert.match(signedIn.headers["Set-Cookie"][0], /HttpOnly/);
+    const restored = await call("GET", {}, "wave_access=access-secret; wave_refresh=refresh-secret"); assert.equal(restored.statusCode, 200);
+    const signedOut = await call("DELETE", {}, "wave_access=access-secret"); assert.equal(signedOut.statusCode, 200); assert.match(signedOut.headers["Set-Cookie"][0], /Max-Age=0/);
   } finally { global.fetch = originalFetch; process.env = originalEnv; }
 });
 

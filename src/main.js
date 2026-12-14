@@ -1,5 +1,5 @@
 import "./social.css";
-import { LAST_CHANNELS_KEY, MARKETING_CHANNELS, POST_FORMATS, SESSION_KEY, UI_KEY } from "./config.js";
+import { LAST_CHANNELS_KEY, MARKETING_CHANNELS, POST_FORMATS, UI_KEY } from "./config.js";
 import { approveAll, approveChannel, canSchedule, canScheduleChannel, createBackup, createPost, deleteAsset, deletePost, duplicatePost, findPost, publishPost, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateDraft, updatePostSchedule } from "./store.js";
 
 const app = document.querySelector("#app");
@@ -16,6 +16,7 @@ let cropState = null;
 const activeSlides = {};
 let integrationVault = null;
 let integrationBusy = "";
+let currentUser = null;
 const filters = { search: "", preset: "All dates", from: "", to: "", channel: "All channels", status: "All statuses", type: "All types", sort: "Updated newest" };
 let toastTimer;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -40,9 +41,10 @@ const customAuthFields = {
   oauth2_client_credentials: [["clientId", "Client ID", "config"], ["clientSecret", "Client secret", "secret"]],
 };
 async function apiRequest(url, options = {}) {
-  const response = await fetch(url, { credentials: "same-origin", ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  const { redirectOnAuth = true, ...fetchOptions } = options;
+  const response = await fetch(url, { credentials: "same-origin", ...fetchOptions, headers: { "Content-Type": "application/json", ...(fetchOptions.headers || {}) } });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(payload.error || "The server request failed."); error.payload = payload; throw error; }
+  if (!response.ok) { if (response.status === 401 && redirectOnAuth && url !== "/api/session") { currentUser = null; integrationVault = null; renderLogin("Your session expired. Sign in again."); } const error = new Error(payload.error || "The server request failed."); error.payload = payload; error.status = response.status; throw error; }
   return payload;
 }
 
@@ -65,10 +67,13 @@ function routeIcon(name) {
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }
-function renderLogin() {
-  app.innerHTML = `<section class="login-shell"><div class="login-card"><img src="/brand/wave-momentum-mark.svg" alt=""><p class="eyebrow">Webster Solutions</p><h1>Welcome to wave</h1><p>Plan, review and publish social content in one focused workspace.</p><form id="loginForm"><label class="field"><span>Your name</span><input id="loginName" value="${esc(state.profile.name)}" autocomplete="name" required></label><button class="button primary" type="submit">Continue</button></form></div></section>`;
-  document.querySelector("#loginForm").addEventListener("submit", (event) => {
-    event.preventDefault(); state.profile.name = document.querySelector("#loginName").value.trim() || "Vishal"; save(); localStorage.setItem(SESSION_KEY, "active"); renderShell();
+function renderLogin(message = "") {
+  app.innerHTML = `<section class="login-shell"><div class="login-card"><img src="/brand/wave-momentum-mark.svg" alt=""><p class="eyebrow">Webster Solutions</p><h1>Sign in to WAVE</h1><p>Use the administrator account to continue to the content workspace.</p><form id="loginForm"><label class="field"><span>Email address</span><input id="loginEmail" name="email" type="email" autocomplete="username" inputmode="email" required autofocus></label><label class="field"><span>Password</span><span class="password-input"><input id="loginPassword" name="password" type="password" autocomplete="current-password" required><button type="button" id="togglePassword" aria-label="Show password">Show</button></span></label><p class="login-error ${message ? "" : "hidden"}" id="loginError" role="alert">${esc(message)}</p><button class="button primary" type="submit">Sign in</button></form><small class="login-security">Administrator access only. WAVE never stores your password.</small></div></section>`;
+  document.querySelector("#togglePassword").addEventListener("click", (event) => { const input = document.querySelector("#loginPassword"); const show = input.type === "password"; input.type = show ? "text" : "password"; event.currentTarget.textContent = show ? "Hide" : "Show"; event.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password"); });
+  document.querySelector("#loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('[type="submit"]'); const error = form.querySelector("#loginError"); button.disabled = true; button.textContent = "Signing in…"; error.classList.add("hidden");
+    try { const session = await apiRequest("/api/session", { method: "POST", redirectOnAuth: false, body: JSON.stringify({ email: form.elements.email.value.trim(), password: form.elements.password.value }) }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); }
+    catch (reason) { error.textContent = reason.message; error.classList.remove("hidden"); button.disabled = false; button.textContent = "Sign in"; form.elements.password.value = ""; form.elements.password.focus(); }
   });
 }
 function renderShell() {
@@ -77,7 +82,7 @@ function renderShell() {
     <aside class="sidebar" id="sidebar"><div class="brand"><img src="/brand/wave-momentum-mark-light.svg" alt=""><strong>wave</strong><button class="mobile-nav-close" id="mobileNavClose" aria-label="Close navigation">×</button></div>
       <nav class="side-nav" aria-label="Main navigation">${["Overview", "Posts", "Calendar", "Settings"].map((name) => `<button data-route="${name}" aria-label="${name}" title="${name}" class="${route === name || (route === "Post" && name === "Posts") ? "active" : ""}">${routeIcon(name)}<span>${name}</span></button>`).join("")}</nav>
       <div class="sidebar-footer"><button class="sidebar-toggle" id="sidebarToggle" aria-label="${collapsed ? "Expand" : "Collapse"} sidebar" title="${collapsed ? "Expand" : "Collapse"} sidebar">${collapsed ? "›" : "‹"}</button>
-      <button class="profile-mini" data-route="Settings" aria-label="Open profile settings">${avatar()}<div><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></div></button></div>
+      <button class="profile-mini" data-route="Settings" aria-label="Open profile settings">${avatar()}<div><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></div></button><button class="sidebar-signout" id="signOut" aria-label="Sign out" title="Sign out"><span>↪</span><strong>Sign out</strong></button></div>
     </aside>
     <div class="workspace"><header class="topbar"><button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button><div class="route-title"><small>Social publishing</small><strong>${route === "Post" ? "Edit post" : route}</strong></div><button class="button primary compact" data-open-generator aria-label="Generate posts">+ <span>Generate posts</span></button><button class="header-profile" data-route="Settings" aria-label="Open profile settings">${avatar("small")}<span class="profile-copy"><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></span></button></header><main class="page ${route === "Post" ? "editor-page" : ""}" id="page"></main></div>
   </div>`;
@@ -86,6 +91,7 @@ function renderShell() {
   document.querySelector("#menuButton").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("mobile-open"));
   document.querySelector("#mobileNavClose").addEventListener("click", closeMobileNav);
   document.querySelector("#sidebarToggle").addEventListener("click", () => { localStorage.setItem(UI_KEY, collapsed ? "expanded" : "collapsed"); renderShell(); });
+  document.querySelector("#signOut").addEventListener("click", async () => { const button = document.querySelector("#signOut"); button.disabled = true; await apiRequest("/api/session", { method: "DELETE", redirectOnAuth: false, body: "{}" }).catch(() => {}); currentUser = null; integrationVault = null; renderLogin(); });
   renderRoute();
 }
 function navigate(nextRoute) { if (postDirty && !confirm("You have unsaved edits. Leave without saving?")) return; postDirty = false; route = nextRoute; closeMobileNav(); renderShell(); }
@@ -201,7 +207,7 @@ function renderSettings() {
     <div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections">${sections.map((name, index) => `<button data-setting="${index}" class="${index === 0 ? "active" : ""}">${name}</button>`).join("")}</nav><section class="card settings-panel" id="settingsPanel"></section></div>`;
   const renderSection = (index) => {
     const panel = document.querySelector("#settingsPanel");
-    if (index === 0) panel.innerHTML = `<div class="card-heading"><h2>Profile</h2></div><form id="profileForm" class="compact-profile"><div class="photo-editor"><div id="profilePhotoPreview">${avatar("large")}</div><div><label class="button secondary file-button">Change photo<input id="profilePhotoInput" type="file" accept="image/*"></label>${state.profile.photo ? '<button class="text-button danger" type="button" id="removePhoto">Remove</button>' : ""}</div></div><div class="form-stack"><label class="field"><span>Name</span><input name="name" value="${esc(state.profile.name)}" required></label><label class="field"><span>Email</span><input name="email" type="email" value="${esc(state.profile.email)}" placeholder="you@company.com"></label><label class="field"><span>Role</span><input name="role" value="${esc(state.profile.role)}" required></label><button class="button primary" type="submit">Save profile</button></div></form>`;
+    if (index === 0) panel.innerHTML = `<div class="card-heading"><h2>Profile</h2></div><form id="profileForm" class="compact-profile"><div class="photo-editor"><div id="profilePhotoPreview">${avatar("large")}</div><div><label class="button secondary file-button">Change photo<input id="profilePhotoInput" type="file" accept="image/*"></label>${state.profile.photo ? '<button class="text-button danger" type="button" id="removePhoto">Remove</button>' : ""}</div></div><div class="form-stack"><label class="field"><span>Name</span><input name="name" value="${esc(state.profile.name)}" required></label><label class="field"><span>Signed-in email</span><input type="email" value="${esc(currentUser?.email || state.profile.email)}" disabled><small>Managed by the administrator account in Supabase.</small></label><label class="field"><span>Role</span><input name="role" value="${esc(state.profile.role)}" required></label><button class="button primary" type="submit">Save profile</button></div></form>`;
     if (index === 1) renderIntegrations(panel);
     if (index === 2) panel.innerHTML = `<div class="card-heading"><div><h2>Notifications</h2><p>Choose which workflow updates should reach you.</p></div></div><div class="toggle-list">${[["notificationReviews", "Review reminders", "Drafts waiting for approval."], ["notificationPublishing", "Publishing reminders", "Posts approaching their scheduled time."], ["notificationSuccess", "Publishing successful", "Confirmation when a channel publishes successfully."], ["notificationFailure", "Publishing failed", "Alert when a channel fails to publish."]].map(([key, title, copy]) => `<label><span><strong>${title}</strong><small>${copy}</small></span><span class="switch"><input type="checkbox" data-notification="${key}" ${state.settings[key] ? "checked" : ""}><i></i></span></label>`).join("")}</div>`;
     if (index === 3) { const brand = state.settings.brandGuidelines; panel.innerHTML = `<div class="card-heading"><div><h2>Brand Guidelines</h2><p>These guidelines are automatically applied when WAVE generates content and creatives.</p></div></div><form id="brandForm" class="brand-form">${[["company", "Company information and positioning"], ["services", "Services and expertise"], ["audience", "Target audience"], ["voice", "Brand voice and writing style"], ["visualIdentity", "Brand colours, fonts and logo"], ["references", "Content and creative references"], ["callsToAction", "Preferred calls to action"]].map(([key, label]) => `<label class="field"><span>${label}</span><textarea name="${key}" rows="3" required>${esc(brand[key])}</textarea></label>`).join("")}<button class="button primary" type="submit">Save guidelines</button></form>`; }
@@ -301,7 +307,7 @@ function openIntegrationSetup(id = "") {
   });
 }
 function bindSettings(index) {
-  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = cleanValue(data.get("email")); state.profile.role = cleanValue(data.get("role")); save(); toast("Profile saved."); renderShell(); });
+  document.querySelector("#profileForm")?.addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); state.profile.name = cleanValue(data.get("name")); state.profile.email = currentUser?.email || state.profile.email; state.profile.role = cleanValue(data.get("role")); save(); toast("Profile saved."); renderShell(); });
   document.querySelector("#profilePhotoInput")?.addEventListener("change", (event) => { const file = event.target.files[0]; if (!file) return; if (!file.type.startsWith("image/")) return toast("Choose an image file.", "error"); const reader = new FileReader(); reader.onload = () => openCropper(reader.result); reader.readAsDataURL(file); });
   document.querySelector("#removePhoto")?.addEventListener("click", () => { state.profile.photo = ""; save(); toast("Profile photo removed."); renderShell(); });
   document.querySelectorAll("[data-notification]").forEach((input) => input.addEventListener("change", () => { state.settings[input.dataset.notification] = input.checked; save(); toast("Notification preferences saved."); }));
@@ -478,4 +484,9 @@ function bindCommon() {
 }
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !overlay.classList.contains("hidden")) closeModal(); });
 window.addEventListener("beforeunload", (event) => { if (!postDirty) return; event.preventDefault(); event.returnValue = ""; });
-if (localStorage.getItem(SESSION_KEY) === "active") renderShell(); else renderLogin();
+async function initialize() {
+  localStorage.removeItem("webster.wave.session.v1"); app.innerHTML = `<section class="login-shell"><div class="login-card login-loading" role="status"><img src="/brand/wave-momentum-mark.svg" alt=""><p>Checking administrator session…</p></div></section>`;
+  try { const session = await apiRequest("/api/session", { redirectOnAuth: false }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); }
+  catch { renderLogin(); }
+}
+initialize();

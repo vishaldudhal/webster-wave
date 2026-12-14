@@ -66,6 +66,24 @@ export function vaultSession(req, env = process.env) {
   return { key: `wave:integration-vault:${digest}`, setCookie };
 }
 
+export function userVaultKey(userId, env = process.env) {
+  if (!userId) throw Object.assign(new Error("Authenticated user is required."), { statusCode: 401 });
+  const digest = crypto.createHmac("sha256", requiredEnv("WAVE_SESSION_SECRET", env)).update(`user:${userId}`).digest("hex");
+  return `wave:integration-vault:user:${digest}`;
+}
+
+export async function resolveUserVault(req, user, env = process.env) {
+  const key = userVaultKey(user.id, env); let vault = await loadVault(key, env);
+  if (Object.keys(vault.integrations || {}).length) return { key, vault };
+  const legacyId = parseCookies(req.headers.cookie).wave_vault;
+  if (/^[a-f0-9]{64}$/.test(legacyId || "")) {
+    const digest = crypto.createHmac("sha256", requiredEnv("WAVE_SESSION_SECRET", env)).update(legacyId).digest("hex");
+    const legacy = await loadVault(`wave:integration-vault:${digest}`, env);
+    if (Object.keys(legacy.integrations || {}).length) { vault = legacy; await saveVault(key, vault, env); }
+  }
+  return { key, vault };
+}
+
 export function assertSameOrigin(req, env = process.env) {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return;
   const origin = req.headers.origin;
