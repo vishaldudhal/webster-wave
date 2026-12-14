@@ -205,6 +205,16 @@ test("custom API and MCP setup can be added, edited, tested and removed", async 
   await expect(row.getByText(/MCP/)).toBeVisible(); page.once("dialog", (dialog) => dialog.accept()); await row.getByRole("button", { name: "Remove" }).click(); await expect(row).toHaveCount(0);
 });
 
+test("Add Integration form scrolls inside the modal on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 }); await start(page); await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click(); await page.getByRole("button", { name: "Integrations", exact: true }).click(); await page.getByRole("button", { name: "+ Add Integration" }).first().click();
+  const body = page.locator(".integration-setup-modal .modal-body");
+  const before = await body.evaluate((node) => ({ clientHeight: node.clientHeight, scrollHeight: node.scrollHeight, scrollTop: node.scrollTop }));
+  expect(before.scrollHeight).toBeGreaterThan(before.clientHeight); await body.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator(".integration-setup-modal .modal-footer")).toBeVisible();
+});
+
 test("settings toggles and brand guidelines still apply", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
