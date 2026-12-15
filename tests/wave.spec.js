@@ -102,6 +102,18 @@ test("overview metrics filter posts and quick actions remain compact", async ({ 
   expect(stored.activities).toHaveLength(3);
 });
 
+test("official brand marks replace placeholder letters across channels and integrations", async ({ page }) => {
+  await start(page, [oldPost("brands", "Brand icon coverage", shifted(1), ["LinkedIn", "Instagram", "Facebook", "X", "Blog"])]);
+  await page.getByRole("button", { name: "Posts", exact: true }).click();
+  await expect(page.locator(".row-channels .compact-brand-icon svg")).toHaveCount(5);
+  await page.getByRole("button", { name: /Generate posts/ }).first().click();
+  for (const channel of ["LinkedIn", "Instagram", "Facebook", "X", "Blog"]) await expect(page.locator(`[data-channel="${channel}"] .channel-icon.${channel.toLowerCase()} svg path`)).toHaveCount(1);
+  await page.locator("[data-close]").click(); await page.getByRole("button", { name: "Settings", exact: true }).click(); await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await expect(page.locator('[data-integration-form="openai"] .channel-icon.openai svg path')).toHaveCount(1);
+  await expect(page.locator('[data-integration-form="instagram"] .channel-icon.instagram svg path')).toHaveCount(1);
+  await expect(page.locator('[data-integration-form="blog"] .channel-icon.blog svg path')).toHaveCount(1);
+});
+
 test("two-step generator uses per-channel categories and independent reference inputs", async ({ page }) => {
   await start(page);
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
