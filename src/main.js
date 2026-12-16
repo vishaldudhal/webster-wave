@@ -523,7 +523,7 @@ function bindPostEditor(post) {
     try {
       const heroImageUrl = await ensureBlogHero(post.id, draft); button.textContent = "Publishing…";
       const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "publish", article: { title: draft.title, slug: draft.slug, excerpt: draft.summary, body: draft.body, category: draft.category, tags, heroImageUrl, seoTitle: draft.seoTitle, seoDescription: draft.seoDescription, status: "published", publishAt: new Date().toISOString(), target: "production" } }) });
-      recordBlogPublication(post.id, result.publication); toast(result.publication.live ? "Blog published on Webster." : "Blog accepted. Webster is building the live page."); renderPostEditor();
+      recordBlogPublication(post.id, result.publication); const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started"; const message = buildFailed ? "Blog saved, but the Webster build did not start." : result.publication.build === "started_by_hook" ? "Blog accepted. Webster started the build through its fallback hook." : "Blog accepted. Webster build started."; toast(message, buildFailed ? "error" : "success"); renderPostEditor();
     } catch (error) { button.disabled = false; button.textContent = "Publish Blog now"; toast(error.message, "error"); }
   });
   document.querySelector("#deletePost")?.addEventListener("click", () => { if (!confirm(`Delete “${post.title}”? This cannot be undone.`)) return; deletePost(post.id); postDirty = false; route = "Posts"; renderShell(); toast("Post deleted."); });

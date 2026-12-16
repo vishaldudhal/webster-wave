@@ -43,14 +43,24 @@ test("blog publishing validates the Webster contract and keeps the token server-
   let authorization = ""; let sent;
   const result = await publishBlogArticle({ endpointUrl: "https://example.com/api/blog/publish", apiKey: "blog-token-private" }, article, async (_url, options) => {
     authorization = options.headers.Authorization; sent = JSON.parse(options.body);
-    return new Response(JSON.stringify({ success: true, slug: sent.slug, url: `https://webster.co.in/blog/${sent.slug}`, publishedAt: "2026-12-16T12:00:00.000Z", status: "published", target: "production", live: false }), { status: 200 });
+    return new Response(JSON.stringify({ success: true, slug: sent.slug, url: `https://webster.co.in/blog/${sent.slug}`, publishedAt: "2026-12-16T12:00:00.000Z", status: "published", target: "production", build: "started", live: "after_build" }), { status: 200 });
   });
   assert.deepEqual(BLOG_CATEGORIES, ["Web Design", "Applications", "Wordpress", "AI", "Digital Marketing", "E-Commerce", "Business Technology"]);
-  assert.equal(authorization, "Bearer blog-token-private"); assert.equal(sent.dryRun, true); assert.equal(result.live, false); assert.equal(JSON.stringify(result).includes("blog-token-private"), false);
+  assert.equal(authorization, "Bearer blog-token-private"); assert.equal(sent.dryRun, true); assert.equal(result.build, "started"); assert.equal(result.live, "after_build"); assert.equal(JSON.stringify(result).includes("blog-token-private"), false);
   assert.throws(() => cleanBlogArticle({ ...article, category: "Educational" }), /supported Webster Blog category/);
   assert.throws(() => cleanBlogArticle({ ...article, heroImageUrl: "data:image/png;base64,test" }), /public HTTPS hero image URL/);
   assert.throws(() => cleanBlogArticle({ ...article, body: `<script>alert(1)</script>${article.body}` }), /Markdown only/);
   assert.doesNotThrow(() => cleanBlogArticle({ ...article, body: `${article.body}\n\nRead <https://webster.co.in> for more.` }));
+});
+
+test("blog publishing retries the same slug with PUT when the build did not start", async () => {
+  const article = { title: "A practical retry guide", slug: "practical-retry-guide", excerpt: "A practical retry guide for a production publishing workflow.", body: `# Retry guide\n\n${"Useful Markdown guidance for reliable publishing systems. ".repeat(8)}`, category: "Business Technology", heroImageUrl: "https://images.example.com/hero.webp" };
+  const methods = [];
+  const result = await publishBlogArticle({ endpointUrl: "https://example.com/api/blog/publish", apiKey: "private" }, article, async (_url, options) => {
+    methods.push(options.method); const build = options.method === "POST" ? "not_started" : "started_by_hook";
+    return new Response(JSON.stringify({ success: true, slug: article.slug, url: `https://webster.co.in/blog/${article.slug}`, status: "published", target: "production", build, live: build === "not_started" ? "build_not_started" : "after_build" }), { status: 200 });
+  });
+  assert.deepEqual(methods, ["POST", "PUT"]); assert.equal(result.retriedBuild, true); assert.equal(result.build, "started_by_hook");
 });
 
 test("blog hero images upload to a private-service public Supabase bucket", async () => {

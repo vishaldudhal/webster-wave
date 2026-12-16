@@ -88,19 +88,15 @@ export function cleanBlogArticle(input = {}) {
   return Object.fromEntries(Object.entries(article).filter(([, value]) => value !== ""));
 }
 
-export async function publishBlogArticle(credentials, input, customFetch = fetch) {
-  if (!credentials?.endpointUrl || !credentials?.apiKey) fail("Configure and verify the Blog integration before publishing.", 409);
-  const endpoint = assertPublicHttpsUrl(credentials.endpointUrl, "Blog endpoint").toString();
-  await assertPublicNetworkTarget(endpoint);
-  const article = cleanBlogArticle(input);
+async function sendBlogArticle(endpoint, apiKey, article, method, customFetch) {
   let response;
   try {
     response = await customFetch(endpoint, {
-      method: "POST",
-      headers: { Accept: "application/json", Authorization: `Bearer ${credentials.apiKey}`, "Content-Type": "application/json" },
+      method,
+      headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify(article),
       redirect: "manual",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(60_000),
     });
   } catch {
     fail("Webster Blog publishing is temporarily unavailable. Please retry.", 503);
@@ -119,15 +115,31 @@ export async function publishBlogArticle(credentials, input, customFetch = fetch
     };
     fail(messages[response.status] || "Webster Blog publishing failed.", response.status >= 400 && response.status < 600 ? response.status : 502);
   }
-  if (payload?.success !== true || !payload?.slug || !payload?.url) fail("Webster returned an invalid publishing response.", 502);
+  if (payload?.success !== true || (!article.dryRun && (!payload?.slug || !payload?.url))) fail("Webster returned an invalid publishing response.", 502);
+  return payload;
+}
+
+export async function publishBlogArticle(credentials, input, customFetch = fetch) {
+  if (!credentials?.endpointUrl || !credentials?.apiKey) fail("Configure and verify the Blog integration before publishing.", 409);
+  const endpoint = assertPublicHttpsUrl(credentials.endpointUrl, "Blog endpoint").toString();
+  await assertPublicNetworkTarget(endpoint);
+  const article = cleanBlogArticle(input);
+  let payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "POST", customFetch); let retriedBuild = false;
+  if (article.status === "published" && article.target === "production" && (payload.build === "not_started" || payload.live === "build_not_started")) {
+    payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "PUT", customFetch); retriedBuild = true;
+  }
+  const live = payload.live === true ? "after_build" : payload.live === false ? "not_published" : text(payload.live);
   return {
     success: true,
     slug: text(payload.slug),
     url: text(payload.url),
+    file: text(payload.file),
     publishedAt: text(payload.publishedAt),
     status: text(payload.status) || article.status,
     target: text(payload.target) || article.target,
-    live: payload.live === true,
+    build: text(payload.build),
+    live,
+    retriedBuild,
     note: text(payload.note),
   };
 }

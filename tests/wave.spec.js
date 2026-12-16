@@ -32,7 +32,7 @@ async function mockIntegrationApi(page) {
   await page.route("**/api/blog", async (route) => {
     const body = route.request().postDataJSON();
     if (body.action === "upload-image") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://wave.supabase.test/storage/v1/object/public/wave-blog-assets/published/digital-friction.webp" }) });
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publication: { success: true, slug: body.article.slug, url: `https://webster.co.in/blog/${body.article.slug}`, publishedAt: new Date().toISOString(), status: "published", target: "production", live: false } }) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publication: { success: true, slug: body.article.slug, url: `https://webster.co.in/blog/${body.article.slug}`, publishedAt: new Date().toISOString(), status: "published", target: "production", build: "started", live: "after_build" } }) });
   });
 }
 
@@ -223,10 +223,10 @@ test("scheduled Blog drafts publish through the server adapter without exposing 
   await page.getByRole("button", { name: "Approve channel" }).click();
   await page.getByRole("button", { name: "Schedule channel" }).click();
   await page.getByRole("button", { name: "Publish Blog now" }).click();
-  await expect(page.locator(".toast")).toContainText("Webster is building the live page");
+  await expect(page.locator(".toast")).toContainText("Webster build started");
   await expect(page.getByRole("button", { name: "Publish Blog now" })).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
-  expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
+  expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
 });
 
 test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {
