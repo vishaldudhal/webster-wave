@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanCustomDefinition, generateWithProvider, loadVault, publicVault, saveVault, verifyIntegration } from "../api/_vault.js";
+import { cleanCustomDefinition, generateWithProvider, loadVault, publicVault, saveVault, userVaultKey, verifyIntegration } from "../api/_vault.js";
+import { BLOG_CATEGORIES, cleanBlogArticle, cleanBlogImage, publishBlogArticle, uploadBlogImage } from "../api/_blog.js";
+import blogHandler from "../api/blog.js";
 import integrationsHandler from "../api/integrations.js";
 import sessionHandler from "../api/session.js";
 
@@ -34,6 +36,57 @@ test("provider tests use credentials server-side", async () => {
   let authorization = "";
   await verifyIntegration("openai", { apiKey: "sk-private" }, async (_url, options) => { authorization = options.headers.Authorization; return new Response("{}", { status: 200 }); });
   assert.equal(authorization, "Bearer sk-private");
+});
+
+test("blog publishing validates the Webster contract and keeps the token server-side", async () => {
+  const article = { title: "A practical digital improvement guide", slug: "practical-digital-improvement", excerpt: "A practical guide for growing teams that need clearer digital systems.", body: `# A practical guide\n\n${"Useful Markdown guidance for growing businesses. ".repeat(8)}`, category: "Business Technology", tags: ["WebsterSolutions", "DigitalGrowth"], heroImageUrl: "https://images.example.com/hero.webp", seoTitle: "A practical digital improvement guide", seoDescription: "Practical steps for improving digital systems.", status: "published", target: "production", dryRun: true };
+  let authorization = ""; let sent;
+  const result = await publishBlogArticle({ endpointUrl: "https://example.com/api/blog/publish", apiKey: "blog-token-private" }, article, async (_url, options) => {
+    authorization = options.headers.Authorization; sent = JSON.parse(options.body);
+    return new Response(JSON.stringify({ success: true, slug: sent.slug, url: `https://webster.co.in/blog/${sent.slug}`, publishedAt: "2026-12-16T12:00:00.000Z", status: "published", target: "production", live: false }), { status: 200 });
+  });
+  assert.deepEqual(BLOG_CATEGORIES, ["Web Design", "Applications", "Wordpress", "AI", "Digital Marketing", "E-Commerce", "Business Technology"]);
+  assert.equal(authorization, "Bearer blog-token-private"); assert.equal(sent.dryRun, true); assert.equal(result.live, false); assert.equal(JSON.stringify(result).includes("blog-token-private"), false);
+  assert.throws(() => cleanBlogArticle({ ...article, category: "Educational" }), /supported Webster Blog category/);
+  assert.throws(() => cleanBlogArticle({ ...article, heroImageUrl: "data:image/png;base64,test" }), /public HTTPS hero image URL/);
+  assert.throws(() => cleanBlogArticle({ ...article, body: `<script>alert(1)</script>${article.body}` }), /Markdown only/);
+  assert.doesNotThrow(() => cleanBlogArticle({ ...article, body: `${article.body}\n\nRead <https://webster.co.in> for more.` }));
+});
+
+test("blog hero images upload to a private-service public Supabase bucket", async () => {
+  const calls = []; const image = `data:image/png;base64,${Buffer.from("small-png-fixture").toString("base64")}`;
+  const result = await uploadBlogImage({ dataUrl: image, slug: "Useful Blog Guide" }, env, async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).endsWith("/storage/v1/bucket/wave-blog-assets")) return new Response("{}", { status: 404 });
+    return new Response("{}", { status: 200 });
+  });
+  assert.equal(calls.length, 3); assert.equal(calls[1].options.headers.Authorization, `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);
+  assert.equal(calls[2].options.headers["Content-Type"], "image/png"); assert.match(result.url, /\/storage\/v1\/object\/public\/wave-blog-assets\/published\/useful-blog-guide-.+\.png$/);
+  assert.throws(() => cleanBlogImage({ dataUrl: "data:image/svg+xml;base64,dGVzdA==" }), /JPEG, PNG or WebP/);
+});
+
+test("blog API publishes with the authenticated user's verified encrypted integration", async () => {
+  const originalFetch = global.fetch; const originalEnv = { ...process.env }; const memory = new Map(); let upstreamAuthorization = "";
+  Object.assign(process.env, env, { WAVE_ALLOWED_ORIGIN: "https://wave.test", NODE_ENV: "test" });
+  global.fetch = async (url, options = {}) => {
+    if (String(url).includes("/auth/v1/user")) return new Response(JSON.stringify({ id: "admin-user", email: "admin@example.com" }), { status: 200 });
+    if (String(url).startsWith(env.SUPABASE_URL)) {
+      if (options.method === "POST") { const row = JSON.parse(options.body); memory.set(row.vault_id, row.encrypted_payload); return new Response("", { status: 201 }); }
+      const key = decodeURIComponent(new URL(url).searchParams.get("vault_id").replace("eq.", ""));
+      return new Response(JSON.stringify(memory.has(key) ? [{ encrypted_payload: memory.get(key) }] : []), { status: 200 });
+    }
+    upstreamAuthorization = options.headers.Authorization;
+    return new Response(JSON.stringify({ success: true, slug: "server-adapter", url: "https://webster.co.in/blog/server-adapter", publishedAt: "2026-12-16T12:00:00.000Z", status: "published", target: "production", live: false }), { status: 200 });
+  };
+  const article = { title: "Server adapter article", slug: "server-adapter", excerpt: "A sufficiently detailed excerpt for the server adapter article.", body: `# Server adapter\n\n${"Useful Markdown guidance for growing businesses. ".repeat(8)}`, category: "Web Design", heroImageUrl: "https://images.example.com/hero.webp" };
+  const result = { statusCode: 0, payload: null, headers: {} };
+  const req = { method: "POST", body: { action: "publish", article }, query: {}, headers: { origin: "https://wave.test", host: "wave.test", cookie: "wave_access=valid-admin-token" } };
+  const res = { getHeader: (key) => result.headers[key], setHeader: (key, value) => { result.headers[key] = value; }, status: (code) => { result.statusCode = code; return res; }, json: (payload) => { result.payload = payload; return res; } };
+  try {
+    await saveVault(userVaultKey("admin-user", env), { integrations: { blog: { status: "Verified", credentials: { endpointUrl: "https://example.com/api/blog/publish", apiKey: "route-private-token" } } } }, env);
+    await blogHandler(req, res);
+    assert.equal(result.statusCode, 200); assert.equal(result.payload.publication.slug, "server-adapter"); assert.equal(upstreamAuthorization, "Bearer route-private-token"); assert.equal(JSON.stringify(result.payload).includes("route-private-token"), false);
+  } finally { global.fetch = originalFetch; process.env = originalEnv; }
 });
 
 test("generation uses confirmed OpenAI configuration without returning its key", async () => {

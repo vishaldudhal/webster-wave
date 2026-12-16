@@ -29,6 +29,11 @@ async function mockIntegrationApi(page) {
     const body = route.request().postDataJSON(); const drafts = Object.entries(body.formats).map(([channel, format]) => channel === "Blog" ? { channel, category: body.categories[channel], format, title: body.topic, summary: "A practical summary", body: `${body.topic}\n\n${"Detailed practical guidance for growing businesses. ".repeat(30)}`, seoTitle: `${body.topic} | Webster Solutions`, seoDescription: "A practical guide.", slug: "digital-friction", caption: "", hashtags: "" } : { channel, category: body.categories[channel], format, caption: `${body.topic}\n\nAI-generated ${channel} guidance.`, hashtags: "#WebsterSolutions" });
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ provider: vault.defaultProvider, drafts }) });
   });
+  await page.route("**/api/blog", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.action === "upload-image") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://wave.supabase.test/storage/v1/object/public/wave-blog-assets/published/digital-friction.webp" }) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publication: { success: true, slug: body.article.slug, url: `https://webster.co.in/blog/${body.article.slug}`, publishedAt: new Date().toISOString(), status: "published", target: "production", live: false } }) });
+  });
 }
 
 test("administrator signs in with email and password and can sign out", async ({ page }) => {
@@ -81,7 +86,7 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(16);
+  expect(stored.schemaVersion).toBe(17);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.profile.role).toBe("Social Media Manager");
   expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
@@ -126,7 +131,7 @@ test("two-step generator uses per-channel categories and independent reference i
   await page.locator('[data-category="LinkedIn"]').selectOption("Trends & Tools");
   await page.locator('[data-format="LinkedIn"]').selectOption("Carousel (PDF)");
   await page.locator('[data-channel="Blog"]').click();
-  await expect(page.locator('[data-category="Blog"]')).toHaveValue("Educational");
+  await expect(page.locator('[data-category="Blog"]')).toHaveValue("Web Design");
   await expect(page.locator('[data-format="Blog"]')).toHaveValue("Article");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/Publishing timezone:/)).toBeVisible();
@@ -206,11 +211,22 @@ test("caption and creative regeneration are independent and uploads still work",
 
 test("blog generation includes the full article and SEO package", async ({ page }) => {
   await start(page); await generate(page, { Blog: "Article" });
-  for (const label of ["Article title", "Summary", "Full article body", "SEO title", "Slug", "Meta description"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
+  for (const label of ["Article title", "Summary", "Full article body", "SEO title", "Slug", "Meta description", "Public hero image URL"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
   expect((await page.locator('[data-copy="body"]').inputValue()).length).toBeGreaterThan(1000);
   await page.locator('[data-review-tab="Assets"]').click();
   await expect(page.locator('[data-review-panel="Assets"] .asset-card')).toHaveCount(3);
   await expect(page.locator('[data-review-panel="Assets"] .asset-info strong').first()).toHaveText("Featured image");
+});
+
+test("scheduled Blog drafts publish through the server adapter without exposing credentials", async ({ page }) => {
+  await start(page); await generate(page, { Blog: "Article" });
+  await page.getByRole("button", { name: "Approve channel" }).click();
+  await page.getByRole("button", { name: "Schedule channel" }).click();
+  await page.getByRole("button", { name: "Publish Blog now" }).click();
+  await expect(page.locator(".toast")).toContainText("Webster is building the live page");
+  await expect(page.getByRole("button", { name: "Publish Blog now" })).toHaveCount(0);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
+  expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
 });
 
 test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {

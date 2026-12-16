@@ -9,7 +9,7 @@ export const CONTENT_CATEGORIES = {
   Facebook: ["Educational (light)", "Client Portfolio", "Behind the Scenes", "Events & Milestones", "Offers"],
   LinkedIn: ["Case Studies (Client Portfolio)", "Educational", "Services", "Trends & Tools"],
   X: ["Educational", "Trends & Tools"],
-  Blog: ["Educational", "Trends & Tools"],
+  Blog: ["Web Design", "Applications", "Wordpress", "AI", "Digital Marketing", "E-Commerce", "Business Technology"],
 };
 export const POST_FORMATS = {
   LinkedIn: ["Text post", "Image post", "Carousel (PDF)", "Video"],

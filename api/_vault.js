@@ -173,7 +173,7 @@ export function cleanCustomCredentials(definition, credentials = {}, allowExisti
   return cleaned;
 }
 
-function assertPublicHttpsUrl(value, label) {
+export function assertPublicHttpsUrl(value, label) {
   let url;
   try { url = new URL(value); } catch { throw Object.assign(new Error(`Enter a valid ${label} URL.`), { statusCode: 400 }); }
   const host = url.hostname.toLowerCase();
@@ -182,7 +182,7 @@ function assertPublicHttpsUrl(value, label) {
   return url;
 }
 
-async function assertPublicNetworkTarget(value) {
+export async function assertPublicNetworkTarget(value) {
   const url = assertPublicHttpsUrl(value, "endpoint");
   const addresses = await lookup(url.hostname, { all: true });
   const privateAddress = addresses.some(({ address }) => address === "::1" || address.startsWith("fc") || address.startsWith("fd") || address.startsWith("fe80:") || /^127\./.test(address) || /^10\./.test(address) || /^192\.168\./.test(address) || /^169\.254\./.test(address) || /^172\.(1[6-9]|2\d|3[01])\./.test(address));
