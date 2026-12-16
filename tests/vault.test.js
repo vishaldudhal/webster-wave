@@ -57,7 +57,7 @@ test("blog hero images upload to a private-service public Supabase bucket", asyn
   const calls = []; const image = `data:image/png;base64,${Buffer.from("small-png-fixture").toString("base64")}`;
   const result = await uploadBlogImage({ dataUrl: image, slug: "Useful Blog Guide" }, env, async (url, options) => {
     calls.push({ url: String(url), options });
-    if (String(url).endsWith("/storage/v1/bucket/wave-blog-assets")) return new Response("{}", { status: 404 });
+    if (String(url).endsWith("/storage/v1/bucket/wave-blog-assets")) return new Response("{}", { status: 400 });
     return new Response("{}", { status: 200 });
   });
   assert.equal(calls.length, 3); assert.equal(calls[1].options.headers.Authorization, `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);

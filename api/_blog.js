@@ -40,7 +40,7 @@ export async function uploadBlogImage(input, env = process.env, customFetch = fe
   if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(bucket)) fail("Blog image storage is misconfigured.", 503);
   const bucketUrl = `${supabaseUrl}/storage/v1/bucket/${encodeURIComponent(bucket)}`;
   const existing = await storageFetch(bucketUrl, { method: "GET", headers: storageHeaders(serviceRole) }, customFetch);
-  if (existing.status === 404) {
+  if ([400, 404].includes(existing.status)) {
     const created = await storageFetch(`${supabaseUrl}/storage/v1/bucket`, { method: "POST", headers: storageHeaders(serviceRole, { "Content-Type": "application/json" }), body: JSON.stringify({ id: bucket, name: bucket, public: true, file_size_limit: BLOG_IMAGE_MAX_BYTES, allowed_mime_types: Object.keys(BLOG_IMAGE_TYPES) }) }, customFetch);
     if (!created.ok && created.status !== 409) fail("WAVE could not prepare public Blog image storage.", 503);
   } else if (!existing.ok) fail("WAVE could not access Blog image storage.", 503);
