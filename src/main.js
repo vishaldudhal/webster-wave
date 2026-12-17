@@ -441,7 +441,18 @@ function sanitizeBlogHtml(html) {
   });
   return doc.body.innerHTML;
 }
-const blogHtmlToMarkdown = (html) => markdownConverter.turndown(sanitizeBlogHtml(html)).trim();
+function blogHtmlToMarkdown(html) {
+  const doc = new DOMParser().parseFromString(sanitizeBlogHtml(html), "text/html");
+  doc.querySelectorAll("table").forEach((table) => {
+    const firstRow = table.querySelector("tr");
+    firstRow?.querySelectorAll(":scope > td, :scope > th").forEach((cell) => {
+      if (cell.tagName === "TH") return; const heading = doc.createElement("th"); while (cell.firstChild) heading.append(cell.firstChild); cell.replaceWith(heading);
+    });
+  });
+  const markdown = markdownConverter.turndown(doc.body.innerHTML).trim();
+  if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(markdown)) throw new Error("Some pasted document formatting could not be converted to Markdown. Check the table structure and try again.");
+  return markdown;
+}
 function insertPastedHtml(editor, html) {
   const safeHtml = sanitizeBlogHtml(html); const selection = getSelection();
   if (!selection?.rangeCount) { editor.insertAdjacentHTML("beforeend", safeHtml); return; }
