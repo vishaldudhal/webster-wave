@@ -2,7 +2,7 @@ import "./social.css";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { CONTENT_CATEGORIES, MARKETING_CHANNELS, POST_FORMATS, UI_KEY } from "./config.js";
-import { approveAll, approveChannel, canSchedule, canScheduleChannel, createBackup, createPost, deleteAsset, deletePost, duplicatePost, findPost, recordBlogPublication, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateDraft, updatePostSchedule } from "./store.js";
+import { applyBlogJobs, approveAll, approveChannel, canSchedule, canScheduleChannel, createBackup, createPost, deleteAsset, deletePost, duplicatePost, findPost, markBlogPublished, recordBlogPublication, recordBlogSchedule, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateDraft, updatePostSchedule } from "./store.js";
 
 const app = document.querySelector("#app");
 const overlay = document.querySelector("#overlay");
@@ -27,6 +27,7 @@ const activeSlides = {};
 let integrationVault = null;
 let integrationBusy = "";
 let currentUser = null;
+let blogStatusTimer = null;
 const filters = { search: "", preset: "All dates", from: "", to: "", channel: "All channels", status: "All statuses", type: "All types", sort: "Updated newest" };
 let toastTimer;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -36,7 +37,7 @@ const futureDefault = () => { const date = new Date(); date.setDate(date.getDate
 const isPast = (post) => Boolean(post.date && post.time && new Date(`${post.date}T${post.time}`) < new Date());
 const statusClass = (status) => status.toLowerCase().replace(/\s+/g, "-");
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
-const postStatus = (post) => isPast(post) && post.contentStatus !== "Published" ? "Overdue" : post.contentStatus;
+const postStatus = (post) => post.channelDrafts?.some((draft) => draft.channel === "Blog" && draft.remoteUrl && draft.status === "Scheduled") ? "Publishing" : isPast(post) && post.contentStatus !== "Published" ? "Overdue" : post.contentStatus;
 const integrationDefinitions = {
   openai: { label: "OpenAI (GPT)", copy: "Confirmed content-generation provider used by Generate.", auth: "API key", permissions: "Model access for the selected project and model.", fields: [["apiKey", "API key", "secret"], ["projectId", "Project ID (optional)", "config"], ["model", "Model", "config", "gpt-4.1-mini"]] },
   instagram: { label: "Instagram", auth: "Meta user access token", permissions: "instagram_basic, instagram_content_publish, pages_show_list, pages_read_engagement", fields: [["accessToken", "Access token", "secret"], ["accountId", "Business account ID", "config"]] },
@@ -105,7 +106,7 @@ function renderLogin(message = "") {
   document.querySelector("#togglePassword").addEventListener("click", (event) => { const input = document.querySelector("#loginPassword"); const show = input.type === "password"; input.type = show ? "text" : "password"; event.currentTarget.textContent = show ? "Hide" : "Show"; event.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password"); });
   document.querySelector("#loginForm").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('[type="submit"]'); const error = form.querySelector("#loginError"); button.disabled = true; button.textContent = "Signing in…"; error.classList.add("hidden");
-    try { const session = await apiRequest("/api/session", { method: "POST", redirectOnAuth: false, body: JSON.stringify({ email: form.elements.email.value.trim(), password: form.elements.password.value }) }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); }
+    try { const session = await apiRequest("/api/session", { method: "POST", redirectOnAuth: false, body: JSON.stringify({ email: form.elements.email.value.trim(), password: form.elements.password.value }) }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); startBlogStatusSync(); }
     catch (reason) { error.textContent = reason.message; error.classList.remove("hidden"); button.disabled = false; button.textContent = "Sign in"; form.elements.password.value = ""; form.elements.password.focus(); }
   });
 }
@@ -238,8 +239,10 @@ function openDay(date, source = filteredPosts()) {
 
 function openDirectBlog() {
   const categories = CONTENT_CATEGORIES.Blog.map((category) => `<option>${esc(category)}</option>`).join("");
-  showModal(`<div class="modal-header"><div><p class="eyebrow">Direct publishing</p><h2>Publish a Blog article</h2><p>Paste the final API-ready content. OpenAI, approval and scheduling are not required.</p></div><button class="icon-button" data-close aria-label="Close">×</button></div>
+  const defaultSchedule = new Date(Date.now() + 30 * 60_000); defaultSchedule.setSeconds(0, 0); const scheduleValue = `${localDate(defaultSchedule)}T${String(defaultSchedule.getHours()).padStart(2, "0")}:${String(defaultSchedule.getMinutes()).padStart(2, "0")}`;
+  showModal(`<div class="modal-header"><div><p class="eyebrow">Blog publishing</p><h2>Publish a Blog article</h2><p>Paste the final API-ready content, then publish immediately or choose a future time.</p></div><button class="icon-button" data-close aria-label="Close">×</button></div>
     <form id="directBlogForm" class="modal-body generator-body">
+      <fieldset class="field publish-mode"><legend>Publishing time</legend><div class="publish-mode-options"><label><input type="radio" name="publishMode" value="now" checked><span><strong>Publish now</strong><small>Send it to Webster immediately.</small></span></label><label><input type="radio" name="publishMode" value="schedule"><span><strong>Schedule</strong><small>Publish automatically at a future time.</small></span></label></div><label class="field hidden" id="blogScheduleField"><span>Date and time</span><input name="scheduledFor" type="datetime-local" value="${scheduleValue}" min="${scheduleValue}"><small>${esc(timezone)} · WAVE checks scheduled posts every minute.</small></label></fieldset>
       <label class="field"><span>Article title</span><input name="title" minlength="5" maxlength="160" required autofocus></label>
       <div class="field-pair"><label class="field"><span>Slug</span><input name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="article-url-slug" required><small>Lowercase letters, numbers and hyphens only.</small></label><label class="field"><span>Category</span><select name="category" required>${categories}</select></label></div>
       <label class="field"><span>Excerpt</span><textarea name="excerpt" rows="3" minlength="20" maxlength="400" required></textarea></label>
@@ -248,14 +251,17 @@ function openDirectBlog() {
       <div class="field-pair"><label class="field"><span>SEO title</span><input name="seoTitle" maxlength="70"></label><label class="field"><span>Meta description</span><textarea name="seoDescription" rows="2" maxlength="200"></textarea></label></div>
       <fieldset class="field direct-blog-image"><legend>Hero image</legend><label class="compact-upload"><input name="heroFile" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"><strong>Upload hero image</strong><small>JPEG, PNG, WebP or SVG. Maximum 3 MB.</small></label><span>or</span><label class="field"><span>Public HTTPS image URL</span><input name="heroImageUrl" type="url" placeholder="https://example.com/hero.webp"></label></fieldset>
     </form>
-    <div class="modal-footer"><small>Publishes immediately to webster.co.in.</small><button class="button primary" id="directBlogPublish" type="submit" form="directBlogForm">Publish to website</button></div>`, "modal generator-modal direct-blog-modal");
+    <div class="modal-footer"><small id="directBlogModeHint">Publishes immediately to webster.co.in.</small><button class="button primary" id="directBlogPublish" type="submit" form="directBlogForm">Publish now</button></div>`, "modal generator-modal direct-blog-modal");
   const form = document.querySelector("#directBlogForm"); const editor = document.querySelector("#directBlogBody"); const title = form.elements.title; const slug = form.elements.slug; let slugEdited = false;
   const slugifyTitle = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   title.addEventListener("input", () => { if (!slugEdited) slug.value = slugifyTitle(title.value); });
   slug.addEventListener("input", () => { slugEdited = Boolean(slug.value); });
   editor.addEventListener("paste", (event) => { const html = event.clipboardData?.getData("text/html"); if (!html) return; event.preventDefault(); insertPastedHtml(editor, html); });
+  const updatePublishMode = () => { const scheduled = form.elements.publishMode.value === "schedule"; document.querySelector("#blogScheduleField").classList.toggle("hidden", !scheduled); form.elements.scheduledFor.required = scheduled; document.querySelector("#directBlogPublish").textContent = scheduled ? "Schedule article" : "Publish now"; document.querySelector("#directBlogModeHint").textContent = scheduled ? `Publishes automatically in ${timezone}.` : "Publishes immediately to webster.co.in."; };
+  form.elements.publishMode.forEach((input) => input.addEventListener("change", updatePublishMode)); updatePublishMode();
   form.addEventListener("submit", async (event) => {
-    event.preventDefault(); const button = document.querySelector("#directBlogPublish"); const file = form.elements.heroFile.files[0]; let heroImageUrl = cleanValue(form.elements.heroImageUrl.value);
+    event.preventDefault(); const button = document.querySelector("#directBlogPublish"); const file = form.elements.heroFile.files[0]; let heroImageUrl = cleanValue(form.elements.heroImageUrl.value); const publishMode = form.elements.publishMode.value; const scheduledFor = publishMode === "schedule" ? new Date(form.elements.scheduledFor.value) : null;
+    if (publishMode === "schedule" && (!Number.isFinite(scheduledFor?.getTime()) || scheduledFor.getTime() < Date.now() + 60_000)) { toast("Choose a publishing time at least one minute in the future.", "error"); return; }
     if (!cleanValue(editor.textContent) && !editor.querySelector("img")) { toast("Add the full article body before publishing.", "error"); editor.focus(); return; }
     if (!file && !heroImageUrl) { toast("Upload a hero image or add its public HTTPS URL.", "error"); return; }
     if (file?.size > 3_000_000) { toast("The hero image must be under 3 MB.", "error"); return; }
@@ -270,16 +276,16 @@ function openDirectBlog() {
       button.textContent = "Preparing article…";
       const body = await prepareDirectBlogBody(editor, cleanValue(form.elements.slug.value), (current, total) => { button.textContent = `Uploading inline image ${current}/${total}…`; });
       if (body.length < 200) throw new Error("Blog body must contain at least 200 characters after formatting.");
-      button.textContent = "Publishing…";
+      button.textContent = publishMode === "schedule" ? "Scheduling…" : "Publishing…";
       const tags = cleanValue(form.elements.tags.value).split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean);
-      const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body, category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: new Date().toISOString(), target: "production" };
-      const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "publish", article }) });
-      const now = new Date(); const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(now), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1600, height: 900, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
-      recordBlogPublication(post.id, result.publication); closeModal(true); openPost(post.id);
-      const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started";
-      toast(buildFailed ? "Article saved, but the Webster build did not start." : "Article published. Webster build started.", buildFailed ? "error" : "success");
-    } catch (error) { button.disabled = false; button.textContent = "Publish to website"; toast(error.message, "error"); }
+      const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body, category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: publishMode === "now" ? new Date().toISOString() : "", target: "production" };
+      const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify(publishMode === "schedule" ? { action: "schedule", article, scheduledFor: scheduledFor.toISOString() } : { action: "publish", article }) });
+      const planned = publishMode === "schedule" ? scheduledFor : new Date(); const time = `${String(planned.getHours()).padStart(2, "0")}:${String(planned.getMinutes()).padStart(2, "0")}`;
+      const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(planned), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: publishMode === "schedule" ? "Scheduled" : "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1600, height: 900, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
+      if (publishMode === "schedule") recordBlogSchedule(post.id, result.job); else recordBlogPublication(post.id, result.publication); closeModal(true); openPost(post.id);
+      if (publishMode === "schedule") toast(`Article scheduled for ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(scheduledFor)}.`);
+      else { const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started"; toast(buildFailed ? "Article saved, but the Webster build did not start." : "Article accepted. Waiting for the live page…", buildFailed ? "error" : "success"); if (!buildFailed) void watchBlogPublication(post.id, result.publication.url); }
+    } catch (error) { button.disabled = false; updatePublishMode(); toast(error.message, "error"); }
   });
 }
 function renderSettings() {
@@ -577,11 +583,12 @@ function openPost(id) {
 }
 function renderPostEditor() {
   const post = findPost(selectedPostId); if (!post) { route = "Posts"; renderShell(); return; }
-  const totalAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.length, 0); const readyAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.filter((asset) => asset.status === "ready" && asset.url).length, 0); const readiness = canSchedule(post); const blogDraft = post.channelDrafts.find((draft) => draft.channel === "Blog"); const canPublishBlog = blogDraft?.status === "Scheduled" && !blogDraft.remoteUrl;
-  document.querySelector("#page").innerHTML = `<button class="back-link" id="backToPosts">‹ Back to posts</button><section class="editor-heading"><div><h1>${esc(post.title)}</h1><div class="header-meta">${pill(postStatus(post))}<span>${formatDate(post.date)} at ${esc(post.time || "–")}</span><span>${timezone}</span></div></div><div class="schedule-fields"><label><span>Date</span><input id="editPublishDate" type="date" value="${esc(post.date)}"></label><label><span>Time</span><input id="editPublishTime" type="time" value="${esc(post.time)}"></label><button class="button secondary" id="approveAll" ${post.channelDrafts.every((draft) => draft.status !== "Ready for Review") ? "disabled" : ""}>Approve all</button></div></section>
+  const totalAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.length, 0); const readyAssets = post.channelDrafts.reduce((sum, draft) => sum + draft.assets.filter((asset) => asset.status === "ready" && asset.url).length, 0); const readiness = canSchedule(post); const blogDraft = post.channelDrafts.find((draft) => draft.channel === "Blog"); const canPublishBlog = blogDraft?.status === "Scheduled" && !blogDraft.remoteUrl && !blogDraft.scheduledJobId; const fixedSchedule = Boolean(blogDraft?.scheduledJobId && blogDraft.status === "Scheduled");
+  const workflowCopy = blogDraft?.scheduledError ? `Scheduled publishing failed: ${esc(blogDraft.scheduledError)}` : blogDraft?.status === "Published" && blogDraft.remoteUrl ? `Live on Webster: ${esc(blogDraft.remoteUrl)}` : blogDraft?.remoteUrl ? `Publishing on Webster: ${esc(blogDraft.remoteUrl)}` : fixedSchedule ? `Scheduled to publish automatically on ${formatDate(post.date)} at ${esc(post.time)}.` : readiness.reason;
+  document.querySelector("#page").innerHTML = `<button class="back-link" id="backToPosts">‹ Back to posts</button><section class="editor-heading"><div><h1>${esc(post.title)}</h1><div class="header-meta">${pill(postStatus(post))}<span>${formatDate(post.date)} at ${esc(post.time || "–")}</span><span>${timezone}</span></div></div><div class="schedule-fields"><label><span>Date</span><input id="editPublishDate" type="date" value="${esc(post.date)}" ${fixedSchedule ? "disabled" : ""}></label><label><span>Time</span><input id="editPublishTime" type="time" value="${esc(post.time)}" ${fixedSchedule ? "disabled" : ""}></label><button class="button secondary" id="approveAll" ${post.channelDrafts.every((draft) => draft.status !== "Ready for Review") ? "disabled" : ""}>Approve all</button></div></section>
     <nav class="review-tabs editor-tabs" aria-label="Post editing sections">${post.channelDrafts.map((draft) => `<button class="${activeReviewTab === draft.channel ? "active" : ""}" data-review-tab="${draft.channel}" aria-label="${draft.channel}, ${draft.status}">${channelBadge(draft.channel)}<i class="tab-status ${statusClass(draft.status)}" title="${draft.status}"></i></button>`).join("")}<button class="${activeReviewTab === "Assets" ? "active" : ""}" data-review-tab="Assets"><span class="tab-asset-icon">▦</span><span>Assets</span><small>${readyAssets}/${totalAssets}</small></button></nav>
     <div class="editor-panels">${post.channelDrafts.map((draft) => editorSection(post, draft, activeReviewTab === draft.channel)).join("")}<section class="all-assets card ${activeReviewTab === "Assets" ? "" : "hidden"}" data-review-panel="Assets"><div class="card-heading"><div><h2>Assets</h2><p>${readyAssets} of ${totalAssets} ready across ${post.channelDrafts.length} channels.</p></div></div>${post.channelDrafts.map((draft) => `<div class="asset-group"><h4>${channelBadge(draft.channel)}</h4>${draft.assets.length ? `<div class="asset-grid compact-assets">${draft.assets.map((asset) => assetCard(post, draft, asset)).join("")}</div>` : `<p class="inline-note">${draft.format} does not require a creative asset.</p>`}</div>`).join("")}</section></div>
-    <footer class="editor-footer"><div><strong id="editState">${readiness.ok ? "Ready to schedule" : "Workflow status"}</strong><small>${blogDraft?.remoteUrl ? `Blog submitted to Webster: ${esc(blogDraft.remoteUrl)}` : readiness.reason}</small></div><div class="footer-actions"><button class="button danger ghost" id="deletePost">Delete post</button><button class="button secondary hidden" id="savePostChanges">Save changes</button>${canPublishBlog ? '<button class="button primary" id="publishBlog">Publish Blog now</button>' : ""}<button class="button primary" id="schedulePost" ${!readiness.ok || ["Scheduled", "Published"].includes(post.contentStatus) ? "disabled" : ""}>Schedule all approved</button></div></footer>`;
+    <footer class="editor-footer"><div><strong id="editState">${blogDraft?.status === "Published" ? "Published" : fixedSchedule ? "Scheduled" : blogDraft?.remoteUrl ? "Publishing" : readiness.ok ? "Ready to schedule" : "Workflow status"}</strong><small>${workflowCopy}</small></div><div class="footer-actions"><button class="button danger ghost" id="deletePost">Delete post</button><button class="button secondary hidden" id="savePostChanges">Save changes</button>${canPublishBlog ? '<button class="button primary" id="publishBlog">Publish Blog now</button>' : ""}<button class="button primary" id="schedulePost" ${!readiness.ok || ["Scheduled", "Published"].includes(post.contentStatus) ? "disabled" : ""}>Schedule all approved</button></div></footer>`;
   bindPostEditor(post);
 }
 function editorSection(post, draft, active) {
@@ -629,8 +636,34 @@ function bindPostEditor(post) {
       recordBlogPublication(post.id, result.publication); const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started"; const message = buildFailed ? "Blog saved, but the Webster build did not start." : result.publication.build === "started_by_hook" ? "Blog accepted. Webster started the build through its fallback hook." : "Blog accepted. Webster build started."; toast(message, buildFailed ? "error" : "success"); renderPostEditor();
     } catch (error) { button.disabled = false; button.textContent = "Publish Blog now"; toast(error.message, "error"); }
   });
-  document.querySelector("#deletePost")?.addEventListener("click", () => { if (!confirm(`Delete “${post.title}”? This cannot be undone.`)) return; deletePost(post.id); postDirty = false; route = "Posts"; renderShell(); toast("Post deleted."); });
+  document.querySelector("#deletePost")?.addEventListener("click", async () => { if (!confirm(`Delete “${post.title}”? This cannot be undone.`)) return; const scheduledJobId = post.channelDrafts.find((draft) => draft.channel === "Blog")?.scheduledJobId; if (scheduledJobId) { try { await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "cancel-schedule", jobId: scheduledJobId }) }); } catch (error) { if (error.status !== 409 && error.status !== 404) return toast(`Could not cancel the scheduled publish: ${error.message}`, "error"); } } deletePost(post.id); postDirty = false; route = "Posts"; renderShell(); toast(scheduledJobId ? "Scheduled article cancelled and removed." : "Post deleted."); });
 }
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+async function watchBlogPublication(postId, url) {
+  for (let attempt = 0; attempt < 18; attempt += 1) {
+    if (attempt) await wait(5_000);
+    try {
+      const status = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "check-live", url }) });
+      if (!status.live) continue;
+      markBlogPublished(postId, { url });
+      if (route === "Post" && selectedPostId === postId) renderPostEditor(); else if (["Overview", "Posts", "Calendar"].includes(route)) renderRoute();
+      toast("Blog is live on Webster."); return true;
+    } catch { return false; }
+  }
+  return false;
+}
+async function refreshBlogStatuses() {
+  if (!currentUser) return;
+  let changed = false;
+  try { const response = await apiRequest("/api/blog"); changed = applyBlogJobs(response.jobs) || changed; } catch { return; }
+  const pending = state.activities.flatMap((post) => post.channelDrafts.filter((draft) => draft.channel === "Blog" && draft.remoteUrl && draft.status !== "Published").map((draft) => ({ postId: post.id, url: draft.remoteUrl })));
+  for (const item of pending.slice(0, 10)) {
+    try { const status = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "check-live", url: item.url }) }); if (status.live) { markBlogPublished(item.postId, { url: item.url }); changed = true; } } catch { /* Keep the current state and retry later. */ }
+  }
+  if (changed) { if (route === "Post") renderPostEditor(); else renderRoute(); }
+}
+function startBlogStatusSync() { clearInterval(blogStatusTimer); void refreshBlogStatuses(); blogStatusTimer = setInterval(() => void refreshBlogStatuses(), 60_000); }
 function bindPostOpen() {
   document.querySelectorAll("[data-open-post]:not([data-bound])").forEach((button) => { button.dataset.bound = "true"; button.addEventListener("click", () => { closeModal(true); openPost(button.dataset.openPost); }); });
   document.querySelectorAll("[data-quick]:not([data-bound])").forEach((button) => { button.dataset.bound = "true"; button.addEventListener("click", () => {
@@ -651,7 +684,7 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape" && 
 window.addEventListener("beforeunload", (event) => { if (!postDirty) return; event.preventDefault(); event.returnValue = ""; });
 async function initialize() {
   localStorage.removeItem("webster.wave.session.v1"); app.innerHTML = `<section class="login-shell"><div class="login-card login-loading" role="status"><img src="/brand/wave-momentum-mark.svg" alt=""><p>Checking administrator session…</p></div></section>`;
-  try { const session = await apiRequest("/api/session", { redirectOnAuth: false }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); }
+  try { const session = await apiRequest("/api/session", { redirectOnAuth: false }); currentUser = session.user; state.profile.email = currentUser.email; save(); renderShell(); startBlogStatusSync(); }
   catch { renderLogin(); }
 }
 initialize();

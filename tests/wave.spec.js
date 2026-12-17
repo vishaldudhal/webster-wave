@@ -30,8 +30,12 @@ async function mockIntegrationApi(page) {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ provider: vault.defaultProvider, drafts }) });
   });
   await page.route("**/api/blog", async (route) => {
-    const body = route.request().postDataJSON();
+    const request = route.request(); if (request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [] }) });
+    const body = request.postDataJSON();
     if (body.action === "upload-image") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://wave.supabase.test/storage/v1/object/public/wave-blog-assets/published/digital-friction.webp" }) });
+    if (body.action === "check-live") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ live: false }) });
+    if (body.action === "schedule") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ job: { id: "scheduled-blog-job", title: body.article.title, slug: body.article.slug, scheduledFor: body.scheduledFor, status: "scheduled", attempts: 0, publication: null, error: "", createdAt: new Date().toISOString(), completedAt: "" } }) });
+    if (body.action === "cancel-schedule") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ job: { id: body.jobId, status: "cancelled" } }) });
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publication: { success: true, slug: body.article.slug, url: `https://webster.co.in/blog/${body.article.slug}`, publishedAt: new Date().toISOString(), status: "published", target: "production", build: "started", live: "after_build" } }) });
   });
 }
@@ -86,7 +90,7 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(17);
+  expect(stored.schemaVersion).toBe(18);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.profile.role).toBe("Social Media Manager");
   expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
@@ -209,9 +213,9 @@ test("caption and creative regeneration are independent and uploads still work",
   await expect(page.locator(".toast")).toContainText("Asset uploaded");
 });
 
-test("direct Blog form publishes API-ready content without OpenAI, approval or scheduling", async ({ page }) => {
+test("direct Blog form publishes API-ready content without OpenAI or approval", async ({ page }) => {
   await start(page); await page.getByRole("button", { name: "Publish blog" }).click();
-  await expect(page.getByText("OpenAI, approval and scheduling are not required.")).toBeVisible();
+  await expect(page.getByText("Paste the final API-ready content, then publish immediately or choose a future time.")).toBeVisible();
   await page.locator('[name="title"]').fill("Digital friction costs growing businesses customers");
   await expect(page.locator('[name="slug"]')).toHaveValue("digital-friction-costs-growing-businesses-customers");
   await page.locator('[name="slug"]').fill("digital-friction");
@@ -227,12 +231,30 @@ test("direct Blog form publishes API-ready content without OpenAI, approval or s
   await page.locator('[name="seoTitle"]').fill("Digital Friction Guide | Webster Solutions");
   await page.locator('[name="seoDescription"]').fill("Learn how to identify and remove digital friction from your customer journey.");
   await page.locator('[name="heroFile"]').setInputFiles(imageFile);
-  await page.getByRole("button", { name: "Publish to website" }).click();
-  await expect(page.locator(".toast")).toContainText("Webster build started");
+  await page.getByRole("button", { name: "Publish now" }).click();
+  await expect(page.locator(".toast")).toContainText("Waiting for the live page");
   await expect(page.getByRole("button", { name: "Back to posts" })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
   expect(stored.title).toBe("Digital friction costs growing businesses customers"); expect(stored.category).toBe("Business Technology"); expect(stored.body).toContain("## Digital friction"); expect(stored.body).toContain("**Detailed practical guidance** for [growing businesses]"); expect(stored.body).not.toContain("**## Digital friction"); expect(stored.body).toContain("| Problem | Action |"); expect(stored.body).toContain("![Customer journey](https://wave.supabase.test/storage/v1/object/public/wave-blog-assets/published/digital-friction.webp)"); expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
   expect(stored.body).not.toMatch(/<\/?(?:table|tbody|tr|td|th)>/i);
+});
+
+test("direct Blog form can schedule a server-side publish", async ({ page }) => {
+  await start(page); await page.getByRole("button", { name: "Publish blog" }).click();
+  await page.getByText("Schedule", { exact: true }).click();
+  await expect(page.locator("#blogScheduleField")).toBeVisible();
+  const future = new Date(Date.now() + 2 * 60 * 60_000); future.setSeconds(0, 0); const value = `${iso(future)}T${String(future.getHours()).padStart(2, "0")}:${String(future.getMinutes()).padStart(2, "0")}`;
+  await page.locator('[name="scheduledFor"]').fill(value);
+  await page.locator('[name="title"]').fill("A scheduled practical business technology guide");
+  await page.locator('[name="category"]').selectOption("Business Technology");
+  await page.locator('[name="excerpt"]').fill("A practical scheduled guide for growing teams improving digital systems.");
+  await page.locator("#directBlogBody").fill(`A scheduled guide\n\n${"Useful Markdown guidance for growing businesses and their digital systems. ".repeat(8)}`);
+  await page.locator('[name="heroImageUrl"]').fill("https://images.example.com/scheduled-guide.webp");
+  await page.getByRole("button", { name: "Schedule article" }).click();
+  await expect(page.locator(".toast")).toContainText("Article scheduled for");
+  await expect(page.locator(".status-pill.scheduled").first()).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
+  expect(stored.scheduledJobId).toBe("scheduled-blog-job"); expect(stored.status).toBe("Scheduled");
 });
 
 test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {

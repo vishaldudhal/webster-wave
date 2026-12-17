@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanCustomDefinition, generateWithProvider, loadVault, publicVault, saveVault, userVaultKey, verifyIntegration } from "../api/_vault.js";
 import { BLOG_CATEGORIES, cleanBlogArticle, cleanBlogImage, publishBlogArticle, uploadBlogImage } from "../api/_blog.js";
+import { cleanBlogSchedule, processDueBlogJobs, scheduleBlogArticle } from "../api/_blog-schedule.js";
 import blogHandler from "../api/blog.js";
 import integrationsHandler from "../api/integrations.js";
 import sessionHandler from "../api/session.js";
@@ -61,6 +62,30 @@ test("blog publishing retries the same slug with PUT when the build did not star
     return new Response(JSON.stringify({ success: true, slug: article.slug, url: `https://webster.co.in/blog/${article.slug}`, status: "published", target: "production", build, live: build === "not_started" ? "build_not_started" : "after_build" }), { status: 200 });
   });
   assert.deepEqual(methods, ["POST", "PUT"]); assert.equal(result.retriedBuild, true); assert.equal(result.build, "started_by_hook");
+});
+
+test("scheduled Blogs remain encrypted server-side and publish when due", async () => {
+  const originalFetch = global.fetch; const memory = new Map(); const key = userVaultKey("scheduled-admin", env); const scheduledFor = new Date(Date.now() + 2 * 60_000).toISOString();
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith(env.SUPABASE_URL)) {
+      if (options.method === "POST") { const row = JSON.parse(options.body); memory.set(row.vault_id, row.encrypted_payload); return new Response("", { status: 201 }); }
+      const query = new URL(url).searchParams; const filter = query.get("vault_id");
+      if (filter?.startsWith("eq.")) { const id = decodeURIComponent(filter.slice(3)); return new Response(JSON.stringify(memory.has(id) ? [{ encrypted_payload: memory.get(id) }] : []), { status: 200 }); }
+      return new Response(JSON.stringify([...memory].map(([vault_id, encrypted_payload]) => ({ vault_id, encrypted_payload }))), { status: 200 });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const article = { title: "A scheduled practical digital guide", slug: "scheduled-practical-digital-guide", excerpt: "A practical scheduled guide for growing teams improving digital systems.", body: `# Scheduled guide\n\n${"Useful Markdown guidance for growing businesses. ".repeat(8)}`, category: "Business Technology", heroImageUrl: "https://images.example.com/scheduled.webp" };
+  try {
+    const vault = { integrations: { blog: { status: "Verified", credentials: { endpointUrl: "https://example.com/api/blog/publish", apiKey: "scheduled-private-token" } } } };
+    await saveVault(key, vault, env); const job = await scheduleBlogArticle(key, vault, article, scheduledFor, env); assert.equal(job.status, "scheduled"); assert.equal(memory.get(key).includes(article.title), false);
+    const due = new Date(Date.parse(scheduledFor) + 60_000);
+    const first = await processDueBlogJobs(env, async (_url, options) => new Response(JSON.stringify({ success: true, slug: article.slug, url: `https://example.com/blog/${article.slug}`, publishedAt: due.toISOString(), status: "published", target: "production", build: "started", live: "after_build" }), { status: 200 }), due);
+    let stored = await loadVault(key, env); assert.equal(first.submitted, 1, stored.blogJobs[0].error); assert.equal(stored.blogJobs[0].status, "publishing");
+    const second = await processDueBlogJobs(env, async () => new Response("ok", { status: 200 }), new Date(due.getTime() + 60_000));
+    assert.equal(second.published, 1); stored = await loadVault(key, env); assert.equal(stored.blogJobs[0].status, "published");
+    assert.throws(() => cleanBlogSchedule(article, new Date(Date.now() - 60_000).toISOString()), /at least one minute/);
+  } finally { global.fetch = originalFetch; }
 });
 
 test("blog hero images upload to a private-service public Supabase bucket", async () => {

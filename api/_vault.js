@@ -100,6 +100,12 @@ export async function saveVault(key, value, env = process.env) {
   await supabaseRequest("integration_vaults?on_conflict=vault_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ vault_id: key, encrypted_payload: encrypt(value, env), updated_at: new Date().toISOString() }) }, env);
 }
 
+export async function listUserVaults(env = process.env) {
+  const response = await supabaseRequest("integration_vaults?vault_id=like.wave%3Aintegration-vault%3Auser%3A*&select=vault_id,encrypted_payload", { method: "GET" }, env);
+  const rows = await response.json();
+  return rows.map((row) => ({ key: row.vault_id, vault: decrypt(row.encrypted_payload, env) }));
+}
+
 const lastFour = (value) => String(value || "").slice(-4);
 export function publicVault(vault) {
   const integrations = {};

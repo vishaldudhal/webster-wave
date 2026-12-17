@@ -113,18 +113,25 @@ async function sendBlogArticle(endpoint, apiKey, article, method, customFetch) {
       502: "Webster could not complete the upstream publish operation.",
       503: "Webster Blog publishing is not configured or temporarily unavailable.",
     };
-    fail(messages[response.status] || "Webster Blog publishing failed.", response.status >= 400 && response.status < 600 ? response.status : 502);
+    const error = Object.assign(new Error(messages[response.status] || "Webster Blog publishing failed."), { statusCode: response.status >= 400 && response.status < 600 ? response.status : 502 });
+    throw error;
   }
   if (payload?.success !== true || (!article.dryRun && (!payload?.slug || !payload?.url))) fail("Webster returned an invalid publishing response.", 502);
   return payload;
 }
 
-export async function publishBlogArticle(credentials, input, customFetch = fetch) {
+export async function publishBlogArticle(credentials, input, customFetch = fetch, options = {}) {
   if (!credentials?.endpointUrl || !credentials?.apiKey) fail("Configure and verify the Blog integration before publishing.", 409);
   const endpoint = assertPublicHttpsUrl(credentials.endpointUrl, "Blog endpoint").toString();
   await assertPublicNetworkTarget(endpoint);
   const article = cleanBlogArticle(input);
-  let payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "POST", customFetch); let retriedBuild = false;
+  let payload; let recoveredConflict = false;
+  try { payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "POST", customFetch); }
+  catch (error) {
+    if (!(options.recoverConflict && error.statusCode === 409)) throw error;
+    payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "PUT", customFetch); recoveredConflict = true;
+  }
+  let retriedBuild = false;
   if (article.status === "published" && article.target === "production" && (payload.build === "not_started" || payload.live === "build_not_started")) {
     payload = await sendBlogArticle(endpoint, credentials.apiKey, article, "PUT", customFetch); retriedBuild = true;
   }
@@ -140,6 +147,7 @@ export async function publishBlogArticle(credentials, input, customFetch = fetch
     build: text(payload.build),
     live,
     retriedBuild,
+    recoveredConflict,
     note: text(payload.note),
   };
 }
