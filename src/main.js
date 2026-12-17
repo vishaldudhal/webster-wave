@@ -459,6 +459,11 @@ function sanitizeBlogHtml(html) {
     if (node.tagName === "IMG" && !src) node.remove();
     if ((isBold || isItalic) && node.parentNode) { const wrapper = doc.createElement(isBold ? "strong" : "em"); while (node.firstChild) wrapper.append(node.firstChild); node.append(wrapper); if (isBold && isItalic) { const emphasis = doc.createElement("em"); while (wrapper.firstChild) emphasis.append(wrapper.firstChild); wrapper.append(emphasis); } }
   });
+  doc.body.querySelectorAll("h1").forEach((heading) => {
+    const content = heading.textContent.trim();
+    const tag = content.length > 120 || content.split(/\s+/).length > 18 ? "p" : "h2";
+    const replacement = doc.createElement(tag); while (heading.firstChild) replacement.append(heading.firstChild); heading.replaceWith(replacement);
+  });
   return doc.body.innerHTML;
 }
 function blogHtmlToMarkdown(html) {
@@ -474,7 +479,8 @@ function blogHtmlToMarkdown(html) {
     const marker = `WAVETABLE${tableIndex}TOKEN`; tables.push([marker, markdownTable]); table.replaceWith(doc.createTextNode(marker));
   });
   let markdown = markdownConverter.turndown(doc.body.innerHTML).trim();
-  tables.forEach(([marker, markdownTable]) => { markdown = markdown.replace(marker, `\n\n${markdownTable}\n\n`); }); markdown = markdown.replace(/\n{3,}/g, "\n\n").trim();
+  tables.forEach(([marker, markdownTable]) => { markdown = markdown.replace(marker, `\n\n${markdownTable}\n\n`); });
+  markdown = markdown.replace(/^#\s+(.+)$/gm, (_line, content) => content.length > 120 || content.trim().split(/\s+/).length > 18 ? content : `## ${content}`).replace(/\n{3,}/g, "\n\n").trim();
   if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(markdown)) throw new Error("Some pasted document formatting could not be converted to Markdown. Check the table structure and try again.");
   return markdown;
 }
