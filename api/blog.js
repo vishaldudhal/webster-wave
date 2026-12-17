@@ -19,7 +19,7 @@ export default async function handler(req, res) {
     if (req.body.action === "schedule") return json(res, 200, { job: await scheduleBlogArticle(key, vault, req.body?.article, req.body?.scheduledFor) });
     if (req.body.action === "cancel-schedule") return json(res, 200, { job: await cancelBlogJob(key, vault, req.body?.jobId) });
     if (req.body.action === "check-live") return json(res, 200, await checkBlogUrl(req.body?.url, record.credentials));
-    const publication = await publishBlogArticle(record.credentials, req.body?.article);
+    const publication = await publishBlogArticle(record.credentials, req.body?.article, fetch, { recoverConflict: req.body?.updateExisting === true });
     return json(res, 200, { publication });
   } catch (error) {
     if (error.clearCookies) setCookies(res, clearSessionCookies());

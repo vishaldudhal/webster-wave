@@ -69,10 +69,19 @@ async function rasterizeBlogHero(source) {
   return canvas.toDataURL("image/webp", .88);
 }
 
+async function prepareBlogCover(source) {
+  const image = new Image(); image.src = source; await image.decode();
+  const ratio = image.naturalWidth / image.naturalHeight;
+  if (Math.abs(ratio - 1.5) > .01) throw new Error(`The cover image must use a 3:2 canvas. Create it at exactly 1200 × 800 px; this image is ${image.naturalWidth} × ${image.naturalHeight}px.`);
+  if (image.naturalWidth < 1200 || image.naturalHeight < 800) throw new Error(`The cover image is too small (${image.naturalWidth} × ${image.naturalHeight}px). Use exactly 1200 × 800 px.`);
+  const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 800; canvas.getContext("2d").drawImage(image, 0, 0, 1200, 800);
+  return canvas.toDataURL("image/webp", .9);
+}
+
 async function ensureBlogHero(postId, draft) {
   if (/^https:\/\//i.test(draft.heroImageUrl)) return draft.heroImageUrl;
   const source = draft.heroImageUrl || draft.assets.find((asset) => asset.status === "ready" && asset.url)?.url;
-  const dataUrl = await rasterizeBlogHero(source || "");
+  const dataUrl = await prepareBlogCover(source || "");
   const uploaded = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "upload-image", image: { dataUrl, slug: draft.slug } }) });
   draft.heroImageUrl = uploaded.url; const post = findPost(postId); if (post) post.updatedAt = new Date().toISOString(); save();
   return uploaded.url;
@@ -249,7 +258,7 @@ function openDirectBlog() {
       <label class="field"><span>Full article body</span><div class="rich-blog-editor article-body" id="directBlogBody" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Paste your formatted Google Doc here…"></div><small>Google Docs headings, tables, lists, bold, links and images are preserved and converted to publish-ready Markdown.</small></label>
       <label class="field"><span>Tags <small>Optional</small></span><input name="tags" placeholder="Web Design, Conversion, Strategy"><small>Separate tags with commas.</small></label>
       <div class="field-pair"><label class="field"><span>SEO title</span><input name="seoTitle" maxlength="70"></label><label class="field"><span>Meta description</span><textarea name="seoDescription" rows="2" maxlength="200"></textarea></label></div>
-      <fieldset class="field direct-blog-image"><legend>Hero image</legend><label class="compact-upload"><input name="heroFile" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"><strong>Upload hero image</strong><small>JPEG, PNG, WebP or SVG. Maximum 3 MB.</small></label><span>or</span><label class="field"><span>Public HTTPS image URL</span><input name="heroImageUrl" type="url" placeholder="https://example.com/hero.webp"></label></fieldset>
+      <fieldset class="field direct-blog-image"><legend>Hero image</legend><label class="compact-upload"><input name="heroFile" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"><strong>Upload hero image</strong><small>Exact canvas: 1200 × 800 px (3:2). Keep important text away from the edges. Maximum 3 MB.</small></label><span>or</span><label class="field"><span>Public HTTPS image URL</span><input name="heroImageUrl" type="url" placeholder="https://example.com/hero.webp"><small>The linked image should also be 1200 × 800 px.</small></label></fieldset>
     </form>
     <div class="modal-footer"><small id="directBlogModeHint">Publishes immediately to webster.co.in.</small><button class="button primary" id="directBlogPublish" type="submit" form="directBlogForm">Publish now</button></div>`, "modal generator-modal direct-blog-modal");
   const form = document.querySelector("#directBlogForm"); const editor = document.querySelector("#directBlogBody"); const title = form.elements.title; const slug = form.elements.slug; let slugEdited = false;
@@ -269,7 +278,7 @@ function openDirectBlog() {
     try {
       if (file) {
         button.textContent = "Uploading image…";
-        const dataUrl = await rasterizeBlogHero(await uploadData(file));
+        const dataUrl = await prepareBlogCover(await uploadData(file));
         const uploaded = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "upload-image", image: { dataUrl, slug: form.elements.slug.value } }) });
         heroImageUrl = uploaded.url;
       }
@@ -279,9 +288,14 @@ function openDirectBlog() {
       button.textContent = publishMode === "schedule" ? "Scheduling…" : "Publishing…";
       const tags = cleanValue(form.elements.tags.value).split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean);
       const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body, category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: publishMode === "now" ? new Date().toISOString() : "", target: "production" };
-      const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify(publishMode === "schedule" ? { action: "schedule", article, scheduledFor: scheduledFor.toISOString() } : { action: "publish", article }) });
+      let result;
+      try { result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify(publishMode === "schedule" ? { action: "schedule", article, scheduledFor: scheduledFor.toISOString() } : { action: "publish", article }) }); }
+      catch (error) {
+        if (publishMode !== "now" || error.status !== 409 || !confirm("An article already uses this slug. Update the existing article with this content?")) throw error;
+        button.textContent = "Updating article…"; result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "publish", article, updateExisting: true }) });
+      }
       const planned = publishMode === "schedule" ? scheduledFor : new Date(); const time = `${String(planned.getHours()).padStart(2, "0")}:${String(planned.getMinutes()).padStart(2, "0")}`;
-      const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(planned), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: publishMode === "schedule" ? "Scheduled" : "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1600, height: 900, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
+      const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(planned), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: publishMode === "schedule" ? "Scheduled" : "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1200, height: 800, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
       if (publishMode === "schedule") recordBlogSchedule(post.id, result.job); else recordBlogPublication(post.id, result.publication); closeModal(true); openPost(post.id);
       if (publishMode === "schedule") toast(`Article scheduled for ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(scheduledFor)}.`);
       else { const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started"; toast(buildFailed ? "Article saved, but the Webster build did not start." : "Article accepted. Waiting for the live page…", buildFailed ? "error" : "success"); if (!buildFailed) void watchBlogPublication(post.id, result.publication.url); }
@@ -449,13 +463,18 @@ function sanitizeBlogHtml(html) {
 }
 function blogHtmlToMarkdown(html) {
   const doc = new DOMParser().parseFromString(sanitizeBlogHtml(html), "text/html");
-  doc.querySelectorAll("table").forEach((table) => {
-    const firstRow = table.querySelector("tr");
-    firstRow?.querySelectorAll(":scope > td, :scope > th").forEach((cell) => {
-      if (cell.tagName === "TH") return; const heading = doc.createElement("th"); while (cell.firstChild) heading.append(cell.firstChild); cell.replaceWith(heading);
-    });
+  const tables = [];
+  doc.querySelectorAll("table").forEach((table, tableIndex) => {
+    const rows = [...table.rows].map((row) => [...row.cells]); const columns = Math.max(0, ...rows.map((row) => row.length));
+    if (!rows.length || !columns) { table.remove(); return; }
+    const cellMarkdown = (cell, fallback = "") => (markdownConverter.turndown(cell.innerHTML).trim() || fallback).replace(/\s*\n+\s*/g, " ").replace(/\|/g, "\\|").trim();
+    const header = Array.from({ length: columns }, (_, index) => cellMarkdown(rows[0][index] || doc.createElement("td"), `Column ${index + 1}`));
+    const body = rows.slice(1).map((row) => Array.from({ length: columns }, (_, index) => cellMarkdown(row[index] || doc.createElement("td"))));
+    const markdownTable = [`| ${header.join(" | ")} |`, `| ${header.map(() => "---").join(" | ")} |`, ...body.map((row) => `| ${row.join(" | ")} |`)].join("\n");
+    const marker = `WAVETABLE${tableIndex}TOKEN`; tables.push([marker, markdownTable]); table.replaceWith(doc.createTextNode(marker));
   });
-  const markdown = markdownConverter.turndown(doc.body.innerHTML).trim();
+  let markdown = markdownConverter.turndown(doc.body.innerHTML).trim();
+  tables.forEach(([marker, markdownTable]) => { markdown = markdown.replace(marker, `\n\n${markdownTable}\n\n`); }); markdown = markdown.replace(/\n{3,}/g, "\n\n").trim();
   if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(markdown)) throw new Error("Some pasted document formatting could not be converted to Markdown. Check the table structure and try again.");
   return markdown;
 }

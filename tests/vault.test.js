@@ -64,6 +64,13 @@ test("blog publishing retries the same slug with PUT when the build did not star
   assert.deepEqual(methods, ["POST", "PUT"]); assert.equal(result.retriedBuild, true); assert.equal(result.build, "started_by_hook");
 });
 
+test("blog publishing updates an existing slug only when conflict recovery is explicit", async () => {
+  const article = { title: "An existing practical digital guide", slug: "existing-practical-digital-guide", excerpt: "A practical guide for growing teams improving existing digital systems.", body: `# Existing guide\n\n${"Useful Markdown guidance for growing businesses. ".repeat(8)}`, category: "Business Technology", heroImageUrl: "https://images.example.com/existing.webp" };
+  const methods = [];
+  const result = await publishBlogArticle({ endpointUrl: "https://example.com/api/blog/publish", apiKey: "private" }, article, async (_url, options) => { methods.push(options.method); if (options.method === "POST") return new Response(JSON.stringify({ error: "conflict" }), { status: 409 }); return new Response(JSON.stringify({ success: true, slug: article.slug, url: `https://example.com/blog/${article.slug}`, status: "published", target: "production", build: "started", live: "after_build" }), { status: 200 }); }, { recoverConflict: true });
+  assert.deepEqual(methods, ["POST", "PUT"]); assert.equal(result.recoveredConflict, true);
+});
+
 test("scheduled Blogs remain encrypted server-side and publish when due", async () => {
   const originalFetch = global.fetch; const memory = new Map(); const key = userVaultKey("scheduled-admin", env); const scheduledFor = new Date(Date.now() + 2 * 60_000).toISOString();
   global.fetch = async (url, options = {}) => {

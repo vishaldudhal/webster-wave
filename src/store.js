@@ -20,7 +20,7 @@ export const DEFAULT_BRAND_GUIDELINES = {
 };
 
 const formatSpec = (channel, format) => {
-  if (channel === "Blog") return { count: 3, width: 1600, height: 900, label: "Inline image" };
+  if (channel === "Blog") return { count: 3, width: 1200, height: 800, label: "Inline image" };
   if ((channel === "LinkedIn" && format === "Text post") || (channel === "X" && ["Post", "Text post", "Thread"].includes(format))) return { count: 0, width: 0, height: 0, label: "" };
   if (channel === "LinkedIn") return { count: ["Carousel", "Carousel (PDF)", "Document"].includes(format) ? 4 : 1, width: 1080, height: format === "Video" ? 1920 : 1080, label: ["Document", "Carousel (PDF)"].includes(format) ? "PDF page" : format === "Video" ? "Video cover" : "Image" };
   if (channel === "Instagram") return { count: format === "Carousel" ? 4 : 1, width: 1080, height: ["Story", "Reel"].includes(format) ? 1920 : 1350, label: format === "Carousel" ? "Carousel slide" : `${format} creative` };
