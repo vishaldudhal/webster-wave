@@ -422,19 +422,22 @@ const safePastedUrl = (value, image = false) => { try { const url = new URL(valu
 function sanitizeBlogHtml(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll("script,style,meta,link,iframe,object,embed").forEach((node) => node.remove());
-  const allowed = new Set(["P", "BR", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "STRONG", "B", "EM", "I", "U", "S", "DEL", "A", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD", "IMG", "HR", "SUP", "SUB"]);
+  const allowed = new Set(["P", "BR", "DIV", "SPAN", "H1", "H2", "H3", "H4", "H5", "H6", "STRONG", "B", "EM", "I", "U", "S", "DEL", "A", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD", "IMG", "HR", "SUP", "SUB"]);
   [...doc.body.querySelectorAll("*")].forEach((node) => {
     if (!allowed.has(node.tagName)) { node.replaceWith(...node.childNodes); return; }
     const href = node.tagName === "A" ? safePastedUrl(node.getAttribute("href") || "") : "";
     const src = node.tagName === "IMG" ? safePastedUrl(node.getAttribute("src") || "", true) : "";
     const alt = node.tagName === "IMG" ? node.getAttribute("alt") || "" : ""; const title = node.getAttribute("title") || "";
+    const normalWeightWrapper = /^(B|STRONG)$/.test(node.tagName) && /^(normal|400)$/i.test(node.style.fontWeight.trim());
+    const normalItalicWrapper = /^(I|EM)$/.test(node.tagName) && /^normal$/i.test(node.style.fontStyle.trim());
     const isBold = /^(SPAN|P|DIV)$/.test(node.tagName) && (/bold/i.test(node.style.fontWeight) || Number(node.style.fontWeight) >= 600);
     const isItalic = /^(SPAN|P|DIV)$/.test(node.tagName) && /italic/i.test(node.style.fontStyle);
     [...node.attributes].forEach((attribute) => node.removeAttribute(attribute.name));
+    if (normalWeightWrapper || normalItalicWrapper) { node.replaceWith(...node.childNodes); return; }
     if (href) node.setAttribute("href", href); if (src) node.setAttribute("src", src); if (alt) node.setAttribute("alt", alt); if (title) node.setAttribute("title", title);
     if (node.tagName === "A" && !href) node.replaceWith(...node.childNodes);
     if (node.tagName === "IMG" && !src) node.remove();
-    if ((isBold || isItalic) && node.isConnected) { const wrapper = doc.createElement(isBold ? "strong" : "em"); while (node.firstChild) wrapper.append(node.firstChild); node.append(wrapper); if (isBold && isItalic) { const emphasis = doc.createElement("em"); while (wrapper.firstChild) emphasis.append(wrapper.firstChild); wrapper.append(emphasis); } }
+    if ((isBold || isItalic) && node.parentNode) { const wrapper = doc.createElement(isBold ? "strong" : "em"); while (node.firstChild) wrapper.append(node.firstChild); node.append(wrapper); if (isBold && isItalic) { const emphasis = doc.createElement("em"); while (wrapper.firstChild) emphasis.append(wrapper.firstChild); wrapper.append(emphasis); } }
   });
   return doc.body.innerHTML;
 }
