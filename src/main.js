@@ -13,6 +13,7 @@ const brandMarks = {
   Blog: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm8 0v5h5M8 12h8M8 16h6"/>',
 };
 const examples = ["Why your WooCommerce checkout loses sales", "Three ways consistent content builds customer trust", "What growing businesses should automate first"];
+const SOCIAL_CHANNELS = MARKETING_CHANNELS.filter((channel) => channel !== "Blog");
 let route = "Overview";
 let selectedPostId = "";
 let calendarCursor = new Date();
@@ -114,10 +115,11 @@ function renderShell() {
       <div class="sidebar-footer"><button class="sidebar-toggle" id="sidebarToggle" aria-label="${collapsed ? "Expand" : "Collapse"} sidebar" title="${collapsed ? "Expand" : "Collapse"} sidebar">${collapsed ? "›" : "‹"}</button>
       <button class="profile-mini" data-route="Settings" aria-label="Open profile settings">${avatar()}<div><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></div></button><button class="sidebar-signout" id="signOut" aria-label="Sign out" title="Sign out"><span>↪</span><strong>Sign out</strong></button></div>
     </aside>
-    <div class="workspace"><header class="topbar"><button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button><div class="route-title"><small>Social publishing</small><strong>${route === "Post" ? "Edit post" : route}</strong></div><button class="button primary compact" data-open-generator aria-label="Generate posts">+ <span>Generate posts</span></button><button class="header-profile" data-route="Settings" aria-label="Open profile settings">${avatar("small")}<span class="profile-copy"><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></span></button></header><main class="page ${route === "Post" ? "editor-page" : ""}" id="page"></main></div>
+    <div class="workspace"><header class="topbar"><button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button><div class="route-title"><small>Content publishing</small><strong>${route === "Post" ? "Edit post" : route}</strong></div><button class="button secondary compact" data-open-generator aria-label="Generate posts">+ <span>Generate social</span></button><button class="button primary compact" data-open-blog aria-label="Publish blog">+ <span>Publish blog</span></button><button class="header-profile" data-route="Settings" aria-label="Open profile settings">${avatar("small")}<span class="profile-copy"><strong>${esc(state.profile.name)}</strong><small>${esc(state.profile.role)}</small></span></button></header><main class="page ${route === "Post" ? "editor-page" : ""}" id="page"></main></div>
   </div>`;
   document.querySelectorAll("[data-route]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.route)));
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", openGenerator));
+  document.querySelectorAll("[data-open-blog]").forEach((button) => button.addEventListener("click", openDirectBlog));
   document.querySelector("#menuButton").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("mobile-open"));
   document.querySelector("#mobileNavClose").addEventListener("click", closeMobileNav);
   document.querySelector("#sidebarToggle").addEventListener("click", () => { localStorage.setItem(UI_KEY, collapsed ? "expanded" : "collapsed"); renderShell(); });
@@ -230,6 +232,48 @@ function openDay(date, source = filteredPosts()) {
   showModal(`<div class="modal-header"><div><h2>${formatDate(date)}</h2><p>${posts.length} ${posts.length === 1 ? "post" : "posts"} planned</p></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body">${posts.length ? `<div class="day-post-list">${posts.map((post) => `<button data-open-post="${post.id}"><strong>${esc(post.title)}</strong><span>${post.channels.map((channel) => channelBadge(channel)).join("")}</span><small>${esc(post.time || "No time")} · ${postStatus(post)}</small></button>`).join("")}</div>` : `<p class="empty-day">No posts planned for this date.</p>`}</div><div class="modal-footer"><span></span><button class="button primary" data-generate-date="${date}">Generate post for this date</button></div>`, "modal small");
   document.querySelector("[data-generate-date]").addEventListener("click", (event) => { const selectedDate = event.currentTarget.dataset.generateDate; closeModal(true); openGenerator(selectedDate); });
   bindCommon();
+}
+
+function openDirectBlog() {
+  const categories = CONTENT_CATEGORIES.Blog.map((category) => `<option>${esc(category)}</option>`).join("");
+  showModal(`<div class="modal-header"><div><p class="eyebrow">Direct publishing</p><h2>Publish a Blog article</h2><p>Paste the final API-ready content. OpenAI, approval and scheduling are not required.</p></div><button class="icon-button" data-close aria-label="Close">×</button></div>
+    <form id="directBlogForm" class="modal-body generator-body">
+      <label class="field"><span>Article title</span><input name="title" minlength="5" maxlength="160" required autofocus></label>
+      <div class="field-pair"><label class="field"><span>Slug</span><input name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="article-url-slug" required><small>Lowercase letters, numbers and hyphens only.</small></label><label class="field"><span>Category</span><select name="category" required>${categories}</select></label></div>
+      <label class="field"><span>Excerpt</span><textarea name="excerpt" rows="3" minlength="20" maxlength="400" required></textarea></label>
+      <label class="field"><span>Full article body (Markdown)</span><textarea class="article-body" name="body" rows="16" minlength="200" required></textarea><small>Markdown only. Do not include HTML or JSX.</small></label>
+      <label class="field"><span>Tags <small>Optional</small></span><input name="tags" placeholder="Web Design, Conversion, Strategy"><small>Separate tags with commas.</small></label>
+      <div class="field-pair"><label class="field"><span>SEO title</span><input name="seoTitle" maxlength="70"></label><label class="field"><span>Meta description</span><textarea name="seoDescription" rows="2" maxlength="200"></textarea></label></div>
+      <fieldset class="field direct-blog-image"><legend>Hero image</legend><label class="compact-upload"><input name="heroFile" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"><strong>Upload hero image</strong><small>JPEG, PNG, WebP or SVG. Maximum 3 MB.</small></label><span>or</span><label class="field"><span>Public HTTPS image URL</span><input name="heroImageUrl" type="url" placeholder="https://example.com/hero.webp"></label></fieldset>
+    </form>
+    <div class="modal-footer"><small>Publishes immediately to webster.co.in.</small><button class="button primary" id="directBlogPublish" type="submit" form="directBlogForm">Publish to website</button></div>`, "modal generator-modal direct-blog-modal");
+  const form = document.querySelector("#directBlogForm"); const title = form.elements.title; const slug = form.elements.slug; let slugEdited = false;
+  const slugifyTitle = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  title.addEventListener("input", () => { if (!slugEdited) slug.value = slugifyTitle(title.value); });
+  slug.addEventListener("input", () => { slugEdited = Boolean(slug.value); });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const button = document.querySelector("#directBlogPublish"); const file = form.elements.heroFile.files[0]; let heroImageUrl = cleanValue(form.elements.heroImageUrl.value);
+    if (!file && !heroImageUrl) { toast("Upload a hero image or add its public HTTPS URL.", "error"); return; }
+    if (file?.size > 3_000_000) { toast("The hero image must be under 3 MB.", "error"); return; }
+    button.disabled = true;
+    try {
+      if (file) {
+        button.textContent = "Uploading image…";
+        const dataUrl = await rasterizeBlogHero(await uploadData(file));
+        const uploaded = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "upload-image", image: { dataUrl, slug: form.elements.slug.value } }) });
+        heroImageUrl = uploaded.url;
+      }
+      button.textContent = "Publishing…";
+      const tags = cleanValue(form.elements.tags.value).split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean);
+      const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body: cleanValue(form.elements.body.value), category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: new Date().toISOString(), target: "production" };
+      const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "publish", article }) });
+      const now = new Date(); const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(now), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1600, height: 900, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
+      recordBlogPublication(post.id, result.publication); closeModal(true); openPost(post.id);
+      const buildFailed = result.publication.build === "not_started" || result.publication.live === "build_not_started";
+      toast(buildFailed ? "Article saved, but the Webster build did not start." : "Article published. Webster build started.", buildFailed ? "error" : "success");
+    } catch (error) { button.disabled = false; button.textContent = "Publish to website"; toast(error.message, "error"); }
+  });
 }
 function renderSettings() {
   const sections = ["Profile", "Integrations", "Notifications", "Brand Guidelines", "Data Management"];
@@ -390,7 +434,7 @@ function renderGenerator() {
     <div class="modal-body generator-body">${generator.step === 1 ? `
       <label class="field"><span>Topic</span><textarea id="postTopic" rows="4" placeholder="e.g. Why your WooCommerce checkout loses sales">${esc(generator.topic)}</textarea><small id="topicHint" class="${generator.topic && generator.topic.trim().length < 15 ? "error-text" : ""}">${generator.topic.trim().length < 15 ? `${15 - generator.topic.trim().length} more characters will help us create a stronger draft.` : "That gives us enough detail to work with."}</small></label>
       <div class="examples"><span>Try an example</span>${examples.map((example) => `<button type="button" data-example="${esc(example)}">${esc(example)}</button>`).join("")}</div>
-      <fieldset class="field channel-builder"><legend>Channels</legend><div class="field-row"><small>Choose at least one channel. Nothing is selected by default.</small><button class="text-button" id="selectAll" type="button">Select all</button></div><div class="channel-chips">${MARKETING_CHANNELS.map((channel) => `<button type="button" class="channel-chip ${generator.channels.includes(channel) ? "selected" : ""}" data-channel="${channel}" aria-pressed="${generator.channels.includes(channel)}">${channelBadge(channel)}</button>`).join("")}</div><small id="channelHint">${generator.channels.length ? `${generator.channels.length} selected` : "Select at least one channel to continue."}</small><div class="channel-configurations">${generator.channels.map((channel) => `<article><header>${channelBadge(channel)}</header><label><span>Content category</span><select data-category="${channel}">${CONTENT_CATEGORIES[channel].map((category) => `<option ${generator.categories[channel] === category ? "selected" : ""}>${category}</option>`).join("")}</select></label><label><span>Content format</span><select data-format="${channel}">${POST_FORMATS[channel].map((format) => `<option ${generator.formats[channel] === format ? "selected" : ""}>${format}</option>`).join("")}</select></label></article>`).join("")}</div></fieldset>
+      <fieldset class="field channel-builder"><legend>Social channels</legend><div class="field-row"><small>Choose at least one social channel. Blog publishing has its own direct form.</small><button class="text-button" id="selectAll" type="button">Select all</button></div><div class="channel-chips">${SOCIAL_CHANNELS.map((channel) => `<button type="button" class="channel-chip ${generator.channels.includes(channel) ? "selected" : ""}" data-channel="${channel}" aria-pressed="${generator.channels.includes(channel)}">${channelBadge(channel)}</button>`).join("")}</div><small id="channelHint">${generator.channels.length ? `${generator.channels.length} selected` : "Select at least one channel to continue."}</small><div class="channel-configurations">${generator.channels.map((channel) => `<article><header>${channelBadge(channel)}</header><label><span>Content category</span><select data-category="${channel}">${CONTENT_CATEGORIES[channel].map((category) => `<option ${generator.categories[channel] === category ? "selected" : ""}>${category}</option>`).join("")}</select></label><label><span>Content format</span><select data-format="${channel}">${POST_FORMATS[channel].map((format) => `<option ${generator.formats[channel] === format ? "selected" : ""}>${format}</option>`).join("")}</select></label></article>`).join("")}</div></fieldset>
       ` : `
       <div class="field-pair"><label class="field"><span>Publish date</span><input id="publishDate" type="date" min="${minDate}" value="${generator.date}"></label><label class="field"><span>Publish time</span><input id="publishTime" type="time" value="${generator.time}"></label></div><p id="timingHint" class="${timingValid ? "hint" : "error-text"}">${timingValid ? `Publishing timezone: ${timezone}` : "Choose a date and time in the future."}</p>
       <label class="field"><span>Extra instructions <small>Optional</small></span><textarea id="extraInstructions" rows="3" placeholder="Tone, audience, call to action…">${esc(generator.extraInstructions)}</textarea></label>
@@ -421,7 +465,7 @@ function bindGenerator() {
     }));
     document.querySelectorAll("[data-category]").forEach((select) => select.addEventListener("change", () => { generator.categories[select.dataset.category] = select.value; }));
     document.querySelectorAll("[data-format]").forEach((select) => select.addEventListener("change", () => { generator.formats[select.dataset.format] = select.value; }));
-    document.querySelector("#selectAll").addEventListener("click", () => { generator.topic = document.querySelector("#postTopic").value; generator.channels = [...MARKETING_CHANNELS]; generator.channels.forEach((channel) => { generator.categories[channel] ||= CONTENT_CATEGORIES[channel][0]; generator.formats[channel] ||= POST_FORMATS[channel][0]; }); renderGenerator(); });
+    document.querySelector("#selectAll").addEventListener("click", () => { generator.topic = document.querySelector("#postTopic").value; generator.channels = [...SOCIAL_CHANNELS]; generator.channels.forEach((channel) => { generator.categories[channel] ||= CONTENT_CATEGORIES[channel][0]; generator.formats[channel] ||= POST_FORMATS[channel][0]; }); renderGenerator(); });
   } else {
     const sync = () => {
       generator.date = document.querySelector("#publishDate").value; generator.time = document.querySelector("#publishTime").value;
@@ -539,6 +583,7 @@ function bindPostOpen() {
 }
 function bindCommon() {
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", () => { closeModal(); openGenerator(); }));
+  document.querySelectorAll("[data-open-blog]").forEach((button) => button.addEventListener("click", () => { closeModal(); openDirectBlog(); }));
   document.querySelectorAll("[data-route-link]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.routeLink)));
   document.querySelectorAll("[data-metric-status]").forEach((button) => button.addEventListener("click", () => { clearFilters(); filters.status = button.dataset.metricStatus; route = "Posts"; renderShell(); }));
   bindPostOpen();

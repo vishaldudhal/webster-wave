@@ -112,7 +112,8 @@ test("official brand marks replace placeholder letters across channels and integ
   await page.getByRole("button", { name: "Posts", exact: true }).click();
   await expect(page.locator(".row-channels .compact-brand-icon svg")).toHaveCount(5);
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
-  for (const channel of ["LinkedIn", "Instagram", "Facebook", "X", "Blog"]) await expect(page.locator(`[data-channel="${channel}"] .channel-icon.${channel.toLowerCase()} svg path`)).toHaveCount(1);
+  for (const channel of ["LinkedIn", "Instagram", "Facebook", "X"]) await expect(page.locator(`[data-channel="${channel}"] .channel-icon.${channel.toLowerCase()} svg path`)).toHaveCount(1);
+  await expect(page.locator('[data-channel="Blog"]')).toHaveCount(0);
   await page.locator("[data-close]").click(); await page.getByRole("button", { name: "Settings", exact: true }).click(); await page.getByRole("button", { name: "Integrations", exact: true }).click();
   await expect(page.locator('[data-integration-form="openai"] .channel-icon.openai svg path')).toHaveCount(1);
   await expect(page.locator('[data-integration-form="instagram"] .channel-icon.instagram svg path')).toHaveCount(1);
@@ -130,9 +131,8 @@ test("two-step generator uses per-channel categories and independent reference i
   await expect(page.locator('[data-format="LinkedIn"]')).toBeVisible();
   await page.locator('[data-category="LinkedIn"]').selectOption("Trends & Tools");
   await page.locator('[data-format="LinkedIn"]').selectOption("Carousel (PDF)");
-  await page.locator('[data-channel="Blog"]').click();
-  await expect(page.locator('[data-category="Blog"]')).toHaveValue("Web Design");
-  await expect(page.locator('[data-format="Blog"]')).toHaveValue("Article");
+  await page.locator('[data-channel="Facebook"]').click();
+  await page.locator('[data-format="Facebook"]').selectOption("Carousel");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/Publishing timezone:/)).toBeVisible();
   await expect(page.getByText("Share references for the style, tone, design or content you want WAVE to take inspiration from.")).toBeVisible();
@@ -209,24 +209,24 @@ test("caption and creative regeneration are independent and uploads still work",
   await expect(page.locator(".toast")).toContainText("Asset uploaded");
 });
 
-test("blog generation includes the full article and SEO package", async ({ page }) => {
-  await start(page); await generate(page, { Blog: "Article" });
-  for (const label of ["Article title", "Summary", "Full article body", "SEO title", "Slug", "Meta description", "Public hero image URL"]) await expect(page.getByText(label, { exact: true })).toBeVisible();
-  expect((await page.locator('[data-copy="body"]').inputValue()).length).toBeGreaterThan(1000);
-  await page.locator('[data-review-tab="Assets"]').click();
-  await expect(page.locator('[data-review-panel="Assets"] .asset-card')).toHaveCount(3);
-  await expect(page.locator('[data-review-panel="Assets"] .asset-info strong').first()).toHaveText("Featured image");
-});
-
-test("scheduled Blog drafts publish through the server adapter without exposing credentials", async ({ page }) => {
-  await start(page); await generate(page, { Blog: "Article" });
-  await page.getByRole("button", { name: "Approve channel" }).click();
-  await page.getByRole("button", { name: "Schedule channel" }).click();
-  await page.getByRole("button", { name: "Publish Blog now" }).click();
+test("direct Blog form publishes API-ready content without OpenAI, approval or scheduling", async ({ page }) => {
+  await start(page); await page.getByRole("button", { name: "Publish blog" }).click();
+  await expect(page.getByText("OpenAI, approval and scheduling are not required.")).toBeVisible();
+  await page.locator('[name="title"]').fill("Digital friction costs growing businesses customers");
+  await expect(page.locator('[name="slug"]')).toHaveValue("digital-friction-costs-growing-businesses-customers");
+  await page.locator('[name="slug"]').fill("digital-friction");
+  await page.locator('[name="category"]').selectOption("Business Technology");
+  await page.locator('[name="excerpt"]').fill("A practical guide to identifying and removing digital friction across the customer journey.");
+  await page.locator('[name="body"]').fill(`# Digital friction\n\n${"Detailed practical guidance for growing businesses that want a clearer customer journey. ".repeat(12)}`);
+  await page.locator('[name="tags"]').fill("Conversion, Customer Experience");
+  await page.locator('[name="seoTitle"]').fill("Digital Friction Guide | Webster Solutions");
+  await page.locator('[name="seoDescription"]').fill("Learn how to identify and remove digital friction from your customer journey.");
+  await page.locator('[name="heroFile"]').setInputFiles(imageFile);
+  await page.getByRole("button", { name: "Publish to website" }).click();
   await expect(page.locator(".toast")).toContainText("Webster build started");
-  await expect(page.getByRole("button", { name: "Publish Blog now" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back to posts" })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
-  expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
+  expect(stored.title).toBe("Digital friction costs growing businesses customers"); expect(stored.category).toBe("Business Technology"); expect(stored.body).toContain("Detailed practical guidance"); expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
 });
 
 test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {
