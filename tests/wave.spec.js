@@ -217,7 +217,10 @@ test("direct Blog form publishes API-ready content without OpenAI, approval or s
   await page.locator('[name="slug"]').fill("digital-friction");
   await page.locator('[name="category"]').selectOption("Business Technology");
   await page.locator('[name="excerpt"]').fill("A practical guide to identifying and removing digital friction across the customer journey.");
-  await page.locator('[name="body"]').fill(`# Digital friction\n\n${"Detailed practical guidance for growing businesses that want a clearer customer journey. ".repeat(12)}`);
+  const richBody = `<h2>Digital friction</h2><p><strong>Detailed practical guidance</strong> for <a href="https://webster.co.in/services">growing businesses</a> that want a clearer customer journey. ${"Useful evidence and specific actions help teams improve results. ".repeat(5)}</p><ul><li>Review the journey</li><li>Remove friction</li></ul><table><thead><tr><th>Problem</th><th>Action</th></tr></thead><tbody><tr><td>Slow checkout</td><td>Simplify the form</td></tr></tbody></table><p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" alt="Customer journey"></p>`;
+  await page.locator("#directBlogBody").evaluate((editor, html) => { editor.focus(); const data = new DataTransfer(); data.setData("text/html", html); editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); }, richBody);
+  await expect(page.locator("#directBlogBody h2")).toHaveText("Digital friction");
+  await expect(page.locator("#directBlogBody table")).toBeVisible();
   await page.locator('[name="tags"]').fill("Conversion, Customer Experience");
   await page.locator('[name="seoTitle"]').fill("Digital Friction Guide | Webster Solutions");
   await page.locator('[name="seoDescription"]').fill("Learn how to identify and remove digital friction from your customer journey.");
@@ -226,7 +229,7 @@ test("direct Blog form publishes API-ready content without OpenAI, approval or s
   await expect(page.locator(".toast")).toContainText("Webster build started");
   await expect(page.getByRole("button", { name: "Back to posts" })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities[0].channelDrafts[0]);
-  expect(stored.title).toBe("Digital friction costs growing businesses customers"); expect(stored.category).toBe("Business Technology"); expect(stored.body).toContain("Detailed practical guidance"); expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
+  expect(stored.title).toBe("Digital friction costs growing businesses customers"); expect(stored.category).toBe("Business Technology"); expect(stored.body).toContain("## Digital friction"); expect(stored.body).toContain("**Detailed practical guidance**"); expect(stored.body).toContain("[growing businesses](https://webster.co.in/services)"); expect(stored.body).toContain("| Problem | Action |"); expect(stored.body).toContain("![Customer journey](https://wave.supabase.test/storage/v1/object/public/wave-blog-assets/published/digital-friction.webp)"); expect(stored.heroImageUrl).toContain("/wave-blog-assets/published/digital-friction.webp"); expect(stored.remoteUrl).toBe("https://webster.co.in/blog/digital-friction"); expect(stored.remoteBuild).toBe("started"); expect(stored.remoteLiveState).toBe("after_build"); expect(stored.remoteLive).toBe(false); expect(stored.status).toBe("Scheduled");
 });
 
 test("calendar provides status icons, complete day details, Today and date generation", async ({ page }) => {

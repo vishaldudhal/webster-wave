@@ -1,4 +1,6 @@
 import "./social.css";
+import TurndownService from "turndown";
+import { gfm } from "turndown-plugin-gfm";
 import { CONTENT_CATEGORIES, MARKETING_CHANNELS, POST_FORMATS, UI_KEY } from "./config.js";
 import { approveAll, approveChannel, canSchedule, canScheduleChannel, createBackup, createPost, deleteAsset, deletePost, duplicatePost, findPost, recordBlogPublication, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateDraft, updatePostSchedule } from "./store.js";
 
@@ -241,18 +243,20 @@ function openDirectBlog() {
       <label class="field"><span>Article title</span><input name="title" minlength="5" maxlength="160" required autofocus></label>
       <div class="field-pair"><label class="field"><span>Slug</span><input name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="article-url-slug" required><small>Lowercase letters, numbers and hyphens only.</small></label><label class="field"><span>Category</span><select name="category" required>${categories}</select></label></div>
       <label class="field"><span>Excerpt</span><textarea name="excerpt" rows="3" minlength="20" maxlength="400" required></textarea></label>
-      <label class="field"><span>Full article body (Markdown)</span><textarea class="article-body" name="body" rows="16" minlength="200" required></textarea><small>Markdown only. Do not include HTML or JSX.</small></label>
+      <label class="field"><span>Full article body</span><div class="rich-blog-editor article-body" id="directBlogBody" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Paste your formatted Google Doc here…"></div><small>Google Docs headings, tables, lists, bold, links and images are preserved and converted to publish-ready Markdown.</small></label>
       <label class="field"><span>Tags <small>Optional</small></span><input name="tags" placeholder="Web Design, Conversion, Strategy"><small>Separate tags with commas.</small></label>
       <div class="field-pair"><label class="field"><span>SEO title</span><input name="seoTitle" maxlength="70"></label><label class="field"><span>Meta description</span><textarea name="seoDescription" rows="2" maxlength="200"></textarea></label></div>
       <fieldset class="field direct-blog-image"><legend>Hero image</legend><label class="compact-upload"><input name="heroFile" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"><strong>Upload hero image</strong><small>JPEG, PNG, WebP or SVG. Maximum 3 MB.</small></label><span>or</span><label class="field"><span>Public HTTPS image URL</span><input name="heroImageUrl" type="url" placeholder="https://example.com/hero.webp"></label></fieldset>
     </form>
     <div class="modal-footer"><small>Publishes immediately to webster.co.in.</small><button class="button primary" id="directBlogPublish" type="submit" form="directBlogForm">Publish to website</button></div>`, "modal generator-modal direct-blog-modal");
-  const form = document.querySelector("#directBlogForm"); const title = form.elements.title; const slug = form.elements.slug; let slugEdited = false;
+  const form = document.querySelector("#directBlogForm"); const editor = document.querySelector("#directBlogBody"); const title = form.elements.title; const slug = form.elements.slug; let slugEdited = false;
   const slugifyTitle = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   title.addEventListener("input", () => { if (!slugEdited) slug.value = slugifyTitle(title.value); });
   slug.addEventListener("input", () => { slugEdited = Boolean(slug.value); });
+  editor.addEventListener("paste", (event) => { const html = event.clipboardData?.getData("text/html"); if (!html) return; event.preventDefault(); insertPastedHtml(editor, html); });
   form.addEventListener("submit", async (event) => {
     event.preventDefault(); const button = document.querySelector("#directBlogPublish"); const file = form.elements.heroFile.files[0]; let heroImageUrl = cleanValue(form.elements.heroImageUrl.value);
+    if (!cleanValue(editor.textContent) && !editor.querySelector("img")) { toast("Add the full article body before publishing.", "error"); editor.focus(); return; }
     if (!file && !heroImageUrl) { toast("Upload a hero image or add its public HTTPS URL.", "error"); return; }
     if (file?.size > 3_000_000) { toast("The hero image must be under 3 MB.", "error"); return; }
     button.disabled = true;
@@ -263,9 +267,12 @@ function openDirectBlog() {
         const uploaded = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "upload-image", image: { dataUrl, slug: form.elements.slug.value } }) });
         heroImageUrl = uploaded.url;
       }
+      button.textContent = "Preparing article…";
+      const body = await prepareDirectBlogBody(editor, cleanValue(form.elements.slug.value), (current, total) => { button.textContent = `Uploading inline image ${current}/${total}…`; });
+      if (body.length < 200) throw new Error("Blog body must contain at least 200 characters after formatting.");
       button.textContent = "Publishing…";
       const tags = cleanValue(form.elements.tags.value).split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean);
-      const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body: cleanValue(form.elements.body.value), category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: new Date().toISOString(), target: "production" };
+      const article = { title: cleanValue(form.elements.title.value), slug: cleanValue(form.elements.slug.value), excerpt: cleanValue(form.elements.excerpt.value), body, category: form.elements.category.value, tags, heroImageUrl, seoTitle: cleanValue(form.elements.seoTitle.value), seoDescription: cleanValue(form.elements.seoDescription.value), status: "published", publishAt: new Date().toISOString(), target: "production" };
       const result = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "publish", article }) });
       const now = new Date(); const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       const post = createPost({ topic: article.title, channels: ["Blog"], categories: { Blog: article.category }, formats: { Blog: "Article" }, date: localDate(now), time, channelDrafts: [{ channel: "Blog", category: article.category, format: "Article", status: "Ready for Review", title: article.title, summary: article.excerpt, body: article.body, hashtags: tags.map((tag) => `#${tag}`).join(" "), slug: article.slug, seoTitle: article.seoTitle, seoDescription: article.seoDescription, heroImageUrl, assets: [{ id: crypto.randomUUID(), role: "Featured image", width: 1600, height: 900, type: "image", url: heroImageUrl, status: "ready", name: `${article.slug}-hero` }] }] });
@@ -409,6 +416,44 @@ function openCropper(src) {
   }; image.onerror = () => { document.querySelector("#saveCrop").textContent = "Could not load image"; toast("That image could not be loaded.", "error"); }; image.src = src;
 }
 const cleanValue = (value) => String(value || "").trim();
+const markdownConverter = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced", emDelimiter: "*", strongDelimiter: "**" });
+markdownConverter.use(gfm);
+const safePastedUrl = (value, image = false) => { try { const url = new URL(value, location.href); return ["http:", "https:", ...(image ? ["data:"] : ["mailto:"])].includes(url.protocol) && (!image || url.protocol !== "data:" || /^data:image\/(?:jpeg|png|webp|svg\+xml);/i.test(value)) ? value : ""; } catch { return ""; } };
+function sanitizeBlogHtml(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script,style,meta,link,iframe,object,embed").forEach((node) => node.remove());
+  const allowed = new Set(["P", "BR", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "STRONG", "B", "EM", "I", "U", "S", "DEL", "A", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD", "IMG", "HR", "SUP", "SUB"]);
+  [...doc.body.querySelectorAll("*")].forEach((node) => {
+    if (!allowed.has(node.tagName)) { node.replaceWith(...node.childNodes); return; }
+    const href = node.tagName === "A" ? safePastedUrl(node.getAttribute("href") || "") : "";
+    const src = node.tagName === "IMG" ? safePastedUrl(node.getAttribute("src") || "", true) : "";
+    const alt = node.tagName === "IMG" ? node.getAttribute("alt") || "" : ""; const title = node.getAttribute("title") || "";
+    const isBold = /^(SPAN|P|DIV)$/.test(node.tagName) && (/bold/i.test(node.style.fontWeight) || Number(node.style.fontWeight) >= 600);
+    const isItalic = /^(SPAN|P|DIV)$/.test(node.tagName) && /italic/i.test(node.style.fontStyle);
+    [...node.attributes].forEach((attribute) => node.removeAttribute(attribute.name));
+    if (href) node.setAttribute("href", href); if (src) node.setAttribute("src", src); if (alt) node.setAttribute("alt", alt); if (title) node.setAttribute("title", title);
+    if (node.tagName === "A" && !href) node.replaceWith(...node.childNodes);
+    if (node.tagName === "IMG" && !src) node.remove();
+    if ((isBold || isItalic) && node.isConnected) { const wrapper = doc.createElement(isBold ? "strong" : "em"); while (node.firstChild) wrapper.append(node.firstChild); node.append(wrapper); if (isBold && isItalic) { const emphasis = doc.createElement("em"); while (wrapper.firstChild) emphasis.append(wrapper.firstChild); wrapper.append(emphasis); } }
+  });
+  return doc.body.innerHTML;
+}
+const blogHtmlToMarkdown = (html) => markdownConverter.turndown(sanitizeBlogHtml(html)).trim();
+function insertPastedHtml(editor, html) {
+  const safeHtml = sanitizeBlogHtml(html); const selection = getSelection();
+  if (!selection?.rangeCount) { editor.insertAdjacentHTML("beforeend", safeHtml); return; }
+  const range = selection.getRangeAt(0); range.deleteContents(); const fragment = range.createContextualFragment(safeHtml); const last = fragment.lastChild; range.insertNode(fragment);
+  if (last) { range.setStartAfter(last); range.collapse(true); selection.removeAllRanges(); selection.addRange(range); }
+}
+async function prepareDirectBlogBody(editor, slug, onUpload) {
+  const doc = new DOMParser().parseFromString(sanitizeBlogHtml(editor.innerHTML), "text/html"); const images = [...doc.querySelectorAll("img")];
+  for (const [index, image] of images.entries()) {
+    const source = image.getAttribute("src") || "";
+    if (/^data:image\//i.test(source)) { onUpload?.(index + 1, images.length); const dataUrl = await rasterizeBlogHero(source); const uploaded = await apiRequest("/api/blog", { method: "POST", body: JSON.stringify({ action: "upload-image", image: { dataUrl, slug: `${slug}-inline-${index + 1}` } }) }); image.setAttribute("src", uploaded.url); }
+    else if (!/^https?:\/\//i.test(source)) throw new Error("A pasted inline image could not be published. Replace it with an uploaded or public image.");
+  }
+  return blogHtmlToMarkdown(doc.body.innerHTML);
+}
 const MAX_REFERENCE_FILE_BYTES = 1_500_000;
 const MAX_REFERENCE_TOTAL_BYTES = 2_500_000;
 const emptyReferenceGroup = () => ({ links: "", files: [] });
