@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const shifted = (days) => { const date = new Date(); date.setDate(date.getDate() + days); return iso(date); };
+const nextWeekday = (weekday, extraWeeks = 0) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() + ((weekday - date.getDay() + 7) % 7) + (extraWeeks * 7)); return iso(date); };
 const topic = "Why growing businesses lose customers to digital friction";
 const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#255c44"/></svg>') };
 
@@ -90,8 +91,9 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(18);
+  expect(stored.schemaVersion).toBe(19);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
+  expect(stored.bdSchedule.templates.map((item) => item.title)).toEqual(["Local Business Development", "Past Clients and Existing Network", "Partnerships and Direct Outreach", "Marketing", "Follow-ups and Events & Networking"]);
   expect(stored.profile.role).toBe("Social Media Manager");
   expect(stored.settings.brandGuidelines.company).toContain("Webster Solutions");
   expect(stored.settings.notificationSuccess).toBe(true);
@@ -264,16 +266,52 @@ test("calendar provides status icons, complete day details, Today and date gener
   const today = shifted(1);
   await start(page, [oldPost("scheduled", "Complete scheduled post title", today, ["LinkedIn", "Instagram"], "Scheduled")]);
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
-  await expect(page.getByText("Plan, track and manage your publishing schedule.")).toBeVisible();
+  await expect(page.getByText("Plan and manage BD activities, social media and Blog publishing.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Today" })).toBeVisible();
   await page.locator(`[data-day="${today}"]`).click();
   await expect(page.getByText("Complete scheduled post title", { exact: true })).toBeVisible();
   await expect(page.getByText(/10:00 · Scheduled/)).toBeVisible();
-  await page.getByRole("button", { name: "Generate post for this date" }).click();
+  await page.getByRole("button", { name: "Generate content for this date" }).click();
   await page.locator("#postTopic").fill(topic);
   await page.locator('[data-channel="X"]').click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.locator("#publishDate")).toHaveValue(today);
+});
+
+test("calendar combines recurring BD and content with occurrence-only editing", async ({ page }) => {
+  const monday = nextWeekday(1); const tuesdayDate = new Date(`${monday}T12:00:00`); tuesdayDate.setDate(tuesdayDate.getDate() + 1); const tuesday = iso(tuesdayDate); const nextMonday = nextWeekday(1, 1);
+  await start(page, [oldPost("monday-content", "Monday content review", monday, ["LinkedIn"], "Scheduled"), oldPost("today-content", "Today's content task", shifted(0), ["X"], "Scheduled")]);
+  await expect(page.getByRole("heading", { name: "Today's activities" })).toBeVisible();
+  await expect(page.locator(".today-card").getByText("Today's content task", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Calendar activity filter" })).toBeVisible();
+  await page.getByRole("button", { name: "BD", exact: true }).click();
+  await page.locator(`[data-day="${monday}"]`).click();
+  await page.getByRole("button", { name: /Local Business Development/ }).click();
+  await expect(page.getByText("Changes apply only to this occurrence.")).toBeVisible();
+  await page.locator('#bdActivityForm [name="title"]').fill("Local pipeline review");
+  await page.locator('#bdActivityForm [name="details"]').fill("Review the local prospect pipeline and choose next actions.");
+  await page.locator('#bdActivityForm [name="date"]').fill(tuesday);
+  await page.locator('#bdActivityForm [name="time"]').fill("11:30");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.locator(`[data-day="${tuesday}"]`).click();
+  await page.getByRole("button", { name: /Local pipeline review/ }).click();
+  await page.getByRole("button", { name: "Mark completed" }).click();
+  await page.locator(`[data-day="${tuesday}"]`).click();
+  await expect(page.getByText(/11:30 · Completed/)).toBeVisible();
+  await page.getByRole("button", { name: /Local pipeline review/ }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete occurrence" }).click();
+  await page.locator(`[data-day="${nextMonday}"]`).click();
+  await expect(page.getByText("Local Business Development", { exact: true })).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
+  expect(stored.bdSchedule.templates.find((item) => item.id === "local-business-development").title).toBe("Local Business Development");
+  expect(stored.bdSchedule.overrides[`bd:local-business-development:${monday}`]).toMatchObject({ title: "Local pipeline review", date: tuesday, time: "11:30", completed: true, deleted: true });
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Content", exact: true }).click();
+  await page.locator(`[data-day="${monday}"]`).click();
+  await expect(page.getByText("Monday content review", { exact: true })).toBeVisible();
+  await expect(page.getByText("Local Business Development", { exact: true })).toHaveCount(0);
 });
 
 test("integration manager saves, masks, tests and removes every confirmed provider", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { CONTENT_CATEGORIES, DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
 
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const clean = (value) => String(value ?? "").trim();
 const nowIso = () => new Date().toISOString();
@@ -8,6 +8,14 @@ const localDateFromIso = (value) => { const date = new Date(value); return `${da
 const localTimeFromIso = (value) => { const date = new Date(value); return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`; };
 const xml = (value) => clean(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[char]));
 const slugify = (value) => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+export const DEFAULT_BD_SCHEDULE = [
+  { id: "local-business-development", weekday: 1, title: "Local Business Development", details: "Research and connect with relevant local businesses.", time: "10:00" },
+  { id: "past-clients-network", weekday: 2, title: "Past Clients and Existing Network", details: "Reconnect with past clients and people already in the Webster network.", time: "10:00" },
+  { id: "partnerships-outreach", weekday: 3, title: "Partnerships and Direct Outreach", details: "Develop partnerships and complete focused direct outreach.", time: "10:00" },
+  { id: "marketing", weekday: 4, title: "Marketing", details: "Review and progress business-development marketing activity.", time: "10:00" },
+  { id: "follow-ups-events", weekday: 5, title: "Follow-ups and Events & Networking", details: "Complete follow-ups and plan relevant events or networking activity.", time: "10:00" },
+];
 
 export const DEFAULT_BRAND_GUIDELINES = {
   company: "Webster Solutions is a digital solutions partner helping growing businesses build clear, reliable and commercially useful digital experiences.",
@@ -70,10 +78,11 @@ export function normalizePost(post = {}, brand = DEFAULT_BRAND_GUIDELINES) {
 }
 function initialState(profile = {}) {
   const legacyRole = clean(profile.role);
-  return { schemaVersion: SCHEMA_VERSION, activities: [], profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: legacyRole && legacyRole !== "Business Development" ? legacyRole : "Social Media Manager", photo: clean(profile.photo) }, settings: { notificationReviews: true, notificationPublishing: true, notificationSuccess: true, notificationFailure: true, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES }, integrations: {} } };
+  return { schemaVersion: SCHEMA_VERSION, activities: [], bdSchedule: { templates: structuredClone(DEFAULT_BD_SCHEDULE), overrides: {} }, profile: { name: clean(profile.name) || DEFAULT_OWNER, email: clean(profile.email), role: legacyRole && legacyRole !== "Business Development" ? legacyRole : "Social Media Manager", photo: clean(profile.photo) }, settings: { notificationReviews: true, notificationPublishing: true, notificationSuccess: true, notificationFailure: true, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES }, integrations: {} } };
 }
 function migrate(raw) {
   const base = initialState(raw?.profile); const incoming = raw?.settings || {}; base.settings = { ...base.settings, ...incoming, brandGuidelines: { ...DEFAULT_BRAND_GUIDELINES, ...(incoming.brandGuidelines || {}) }, integrations: {} };
+  if (raw?.bdSchedule) base.bdSchedule = { templates: Array.isArray(raw.bdSchedule.templates) && raw.bdSchedule.templates.length ? raw.bdSchedule.templates.map((item) => ({ id: clean(item.id), weekday: Number(item.weekday), title: clean(item.title), details: clean(item.details), time: clean(item.time) || "10:00" })).filter((item) => item.id && item.weekday >= 1 && item.weekday <= 5) : structuredClone(DEFAULT_BD_SCHEDULE), overrides: raw.bdSchedule.overrides && typeof raw.bdSchedule.overrides === "object" ? raw.bdSchedule.overrides : {} };
   const source = Array.isArray(raw?.activities) ? raw.activities : Array.isArray(raw?.posts) ? raw.posts : []; base.activities = source.filter((post) => !isThrowaway(post) && (post.kind === "content" || post.vertical === "Marketing" || post.channels?.length)).map((post) => normalizePost(post, base.settings.brandGuidelines)); return base;
 }
 function load() { try { return migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); } catch { return initialState(); } }
@@ -102,5 +111,21 @@ export function markBlogPublished(id, publication = {}) { const post = findPost(
 export function applyBlogJobs(jobs = []) { let changed = false; const byId = new Map(jobs.map((job) => [job.id, job])); for (const post of state.activities) { const draft = post.channelDrafts.find((item) => item.channel === "Blog" && item.scheduledJobId); const job = draft && byId.get(draft.scheduledJobId); if (!job) continue; const publication = job.publication || {}; const nextStatus = job.status === "published" ? "Published" : job.status === "failed" ? "Ready for Review" : "Scheduled"; const next = { status: nextStatus, scheduledFor: job.scheduledFor, scheduledError: job.error || "", remoteUrl: publication.url || draft.remoteUrl, remotePublishedAt: publication.publishedAt || draft.remotePublishedAt, remoteBuild: publication.build || draft.remoteBuild, remoteLiveState: publication.live || draft.remoteLiveState, remoteLive: job.status === "published" }; if (Object.entries(next).some(([key, value]) => draft[key] !== value)) { Object.assign(draft, next); post.contentStatus = deriveStatus(post); post.updatedAt = nowIso(); changed = true; } } if (changed) save(); return changed; }
 export function duplicatePost(id) { const source = findPost(id); if (!source) return null; const copy = normalizePost({ ...structuredClone(source), id: uid(), title: `${source.title} (copy)`, topic: `${source.topic} (copy)`, date: "", time: "", createdAt: nowIso(), updatedAt: nowIso(), channelDrafts: source.channelDrafts.map((draft) => ({ ...draft, status: "Ready for Review", assets: draft.assets.map((asset) => ({ ...asset, id: uid() })) })) }, state.settings.brandGuidelines); state.activities.unshift(copy); save(); return copy; }
 export function deletePost(id) { state.activities = state.activities.filter((post) => post.id !== id); save(); }
+
+const bdParts = (id) => { const match = /^bd:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(clean(id)); return match ? { templateId: match[1], sourceDate: match[2] } : null; };
+const bdOccurrence = (template, sourceDate, override = {}) => ({ id: `bd:${template.id}:${sourceDate}`, kind: "bd", templateId: template.id, sourceDate, recurring: true, title: clean(override.title) || template.title, details: clean(override.details) || template.details, date: clean(override.date) || sourceDate, time: clean(override.time) || template.time, completed: override.completed === true, deleted: override.deleted === true, updatedAt: clean(override.updatedAt) });
+export function findBdOccurrence(id) { const parts = bdParts(id); if (!parts) return null; const template = state.bdSchedule.templates.find((item) => item.id === parts.templateId); return template ? bdOccurrence(template, parts.sourceDate, state.bdSchedule.overrides[id]) : null; }
+export function bdOccurrencesBetween(from, to) {
+  const first = new Date(`${from}T12:00:00`); const last = new Date(`${to}T12:00:00`); if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return [];
+  const occurrences = new Map();
+  for (const cursor = new Date(first); cursor <= last; cursor.setDate(cursor.getDate() + 1)) {
+    const date = localDateFromIso(cursor); for (const template of state.bdSchedule.templates.filter((item) => item.weekday === cursor.getDay())) { const occurrence = bdOccurrence(template, date, state.bdSchedule.overrides[`bd:${template.id}:${date}`]); occurrences.set(occurrence.id, occurrence); }
+  }
+  for (const id of Object.keys(state.bdSchedule.overrides)) { if (occurrences.has(id)) continue; const occurrence = findBdOccurrence(id); if (occurrence) occurrences.set(id, occurrence); }
+  return [...occurrences.values()].filter((item) => !item.deleted && item.date >= from && item.date <= to).sort((a, b) => `${a.date}${a.time}${a.title}`.localeCompare(`${b.date}${b.time}${b.title}`));
+}
+export function updateBdOccurrence(id, changes = {}) { const occurrence = findBdOccurrence(id); if (!occurrence) return null; const allowed = Object.fromEntries(Object.entries(changes).filter(([key]) => ["title", "details", "date", "time", "completed", "deleted"].includes(key))); state.bdSchedule.overrides[id] = { ...(state.bdSchedule.overrides[id] || {}), ...allowed, updatedAt: nowIso() }; save(); return findBdOccurrence(id); }
+export function completeBdOccurrence(id, completed = true) { return updateBdOccurrence(id, { completed }); }
+export function deleteBdOccurrence(id) { return updateBdOccurrence(id, { deleted: true }); }
 export function createBackup() { return JSON.stringify({ app: "wave", appVersion: "2.7.0", exportedAt: nowIso(), data: state }, null, 2); }
 export function restoreBackup(text) { const parsed = JSON.parse(text); const restored = migrate(parsed.data || parsed); Object.keys(state).forEach((key) => delete state[key]); Object.assign(state, restored); save(); return state; }
