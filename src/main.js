@@ -184,6 +184,42 @@ function bdActivityRow(activity) {
 function contentActivityRow(post) {
   return `<button class="activity-row ${post.completed ? "completed" : ""}" data-view-content="${post.id}">${activityTypeBadge(contentActivityType())}<span><strong>${esc(post.title)}</strong><small>${esc(postType(post))}</small></span><span class="activity-meta"><small>${esc(post.time || "No time")}</small>${pill(post.completed ? "Completed" : postStatus(post))}</span></button>`;
 }
+function plannerIcon(key) {
+  const icons = {
+    bd: '<path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h3A2.5 2.5 0 0 1 16 5.5V7"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 12h18"/>',
+    blog: '<path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm9 0v5h4M8 13h8M8 17h5"/>',
+    social: '<circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="m8.1 10.6 7.6-4.5M8.1 13.4l7.6 4.5"/>',
+    reel: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m17.5 10 4-2.5v9l-4-2.5"/>',
+  };
+  return `<svg class="planner-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key] || ""}</svg>`;
+}
+function plannerContentType(post) {
+  if (post.channels.includes("Blog")) return { key: "blog-post", label: "Publish Blog", icon: "blog" };
+  if (post.channelDrafts.some((draft) => ["Reel", "Video/Reel"].includes(draft.format))) return { key: "reel-post", label: "Reel / Short", icon: "reel" };
+  if (post.channelDrafts.some((draft) => draft.format === "Story")) return { key: "story-post", label: "Story", icon: "social" };
+  return { key: "social-post", label: "Social Post", icon: "social" };
+}
+function weeklyPlannerDays() {
+  const [weekStart] = weekRange();
+  return Array.from({ length: 6 }, (_, index) => { const date = new Date(weekStart); date.setDate(weekStart.getDate() + index); return date; });
+}
+function plannerCard(label, toneKey, iconKey, completed, dataAttr, title) {
+  return `<button type="button" class="planner-card activity-tone-${toneKey} ${completed ? "completed" : ""}" ${dataAttr} title="${esc(title)}">${plannerIcon(iconKey)}<span>${esc(label)}</span></button>`;
+}
+function renderWeeklyPlannerSection() {
+  const today = localDate();
+  const days = weeklyPlannerDays().map((date) => {
+    const key = localDate(date);
+    const bdItems = bdOccurrencesBetween(key, key);
+    const dayPosts = state.activities.filter((post) => post.date === key);
+    const bdCards = bdItems.map((activity) => { const type = bdActivityType(activity); return plannerCard(type.label, type.key, "bd", activity.completed, `data-view-bd="${activity.id}"`, `${activity.title} · ${bdStatus(activity)}`); }).join("");
+    const visibleContent = dayPosts.slice(0, 2);
+    const contentCards = visibleContent.map((post) => { const type = plannerContentType(post); return plannerCard(type.label, type.key, type.icon, post.completed, `data-view-content="${post.id}"`, `${post.title} · ${post.completed ? "Completed" : postStatus(post)}`); }).join("");
+    const overflow = dayPosts.length > 2 ? `<small class="planner-more">+${dayPosts.length - 2} more</small>` : "";
+    return `<div class="planner-day ${key === today ? "today" : ""}"><div class="planner-day-head"><strong>${new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}</strong><small>${date.getDate()}</small></div><div class="planner-day-body">${bdCards || `<span class="planner-empty">No BD</span>`}${contentCards || `<span class="planner-empty">No content</span>`}${overflow}</div></div>`;
+  }).join("");
+  return `<section class="card planner-section" aria-label="Monday to Saturday Weekly Planner"><div class="card-heading"><div><p class="eyebrow">Monday – Saturday</p><h2>Weekly Planner</h2></div><button class="text-button" data-route-link="Calendar">Open Calendar</button></div><div class="weekly-planner-grid">${days}</div></section>`;
+}
 function renderOverview() {
   const posts = state.activities; const [weekStart, weekEnd] = weekRange(); const month = new Date().getMonth(); const year = new Date().getFullYear();
   const today = localDate(); const todayContent = posts.filter((post) => post.date === today); const todayBd = bdOccurrencesBetween(today, today); const todayActivities = [...todayBd, ...todayContent].sort((a, b) => `${a.time}${a.title}`.localeCompare(`${b.time}${b.title}`));
@@ -199,6 +235,7 @@ function renderOverview() {
   const maxChannel = Math.max(1, ...byChannel.map(([, count]) => count));
   document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing overview</p><h1>Good ${new Date().getHours() < 12 ? "morning" : "afternoon"}, ${esc(state.profile.name.split(" ")[0])}</h1><p>See what is ready, what is scheduled and what needs attention.</p></div></div>
     <section class="card today-card"><div class="card-heading"><div><p class="eyebrow">${formatDate(today)}</p><h2>Today's activities</h2></div><button class="text-button" data-route-link="Calendar">View calendar</button></div>${todayActivities.length ? `<div class="today-activity-list">${todayActivities.map((item) => item.kind === "bd" ? bdActivityRow(item) : contentActivityRow(item)).join("")}</div>` : `<div class="success-state"><span>✓</span><div><strong>No activities today</strong><p>Your BD routine and scheduled content will appear here.</p></div></div>`}</section>
+    ${renderWeeklyPlannerSection()}
     <section class="metric-grid">${counts.map(([label, count, status]) => `<button class="metric-card" data-metric-status="${status}"><span>${label}</span><strong>${count}</strong></button>`).join("")}</section>
     <div class="overview-grid"><section class="card"><div class="card-heading"><div><h2>Upcoming posts</h2></div><button class="text-button" data-route-link="Calendar">View calendar</button></div>
       ${scheduled.length ? `<div class="list">${scheduled.map((post) => postRow(post)).join("")}</div>` : emptyState("Nothing scheduled yet", "Approved posts will appear here once they are scheduled.")}</section>

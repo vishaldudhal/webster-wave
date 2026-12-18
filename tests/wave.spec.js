@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const shifted = (days) => { const date = new Date(); date.setDate(date.getDate() + days); return iso(date); };
 const nextWeekday = (weekday, extraWeeks = 0) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() + ((weekday - date.getDay() + 7) % 7) + (extraWeeks * 7)); return iso(date); };
+const currentWeekday = (offset) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() - ((date.getDay() + 6) % 7) + offset); return iso(date); };
 const topic = "Why growing businesses lose customers to digital friction";
 const imageFile = { name: "replacement.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#255c44"/></svg>') };
 
@@ -66,6 +67,7 @@ async function start(page, activities = [], settings = {}) {
   await page.goto("/");
 }
 const oldPost = (id, title, date, channels, status = "Ready for Review") => ({ id, kind: "content", title, topic: title, date, time: "10:00", channels, channelDrafts: channels.map((channel) => ({ channel, status })) });
+const formattedPost = (id, title, date, channel, format) => ({ ...oldPost(id, title, date, [channel], "Scheduled"), channelDrafts: [{ channel, format, status: "Scheduled" }] });
 async function generate(page, channels = { LinkedIn: "Carousel (PDF)", Instagram: "Carousel" }) {
   await page.getByRole("button", { name: /Generate posts/ }).first().click();
   await page.locator("#postTopic").fill(topic);
@@ -111,6 +113,29 @@ test("overview metrics filter posts and quick actions remain compact", async ({ 
   await expect(page.getByRole("heading", { name: /copy/ })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
   expect(stored.activities).toHaveLength(3);
+});
+
+test("overview weekly planner mirrors calendar-backed BD and content once", async ({ page }) => {
+  const activities = [
+    formattedPost("mon-story", "Monday story", currentWeekday(0), "Instagram", "Story"),
+    formattedPost("tue-blog", "Tuesday blog", currentWeekday(1), "Blog", "Article"),
+    formattedPost("tue-story", "Tuesday story", currentWeekday(1), "Facebook", "Story"),
+    formattedPost("wed-story", "Wednesday story", currentWeekday(2), "Instagram", "Story"),
+    formattedPost("thu-social", "Thursday social post", currentWeekday(3), "LinkedIn", "Image post"),
+    formattedPost("thu-story", "Thursday story", currentWeekday(3), "Instagram", "Story"),
+    formattedPost("fri-story", "Friday story", currentWeekday(4), "Facebook", "Story"),
+    formattedPost("sat-reel", "Saturday reel", currentWeekday(5), "Instagram", "Reel"),
+    formattedPost("sat-story", "Saturday story", currentWeekday(5), "Instagram", "Story"),
+  ];
+  await start(page, activities);
+  const planner = page.getByLabel("Monday to Saturday Weekly Planner");
+  await expect(planner).toBeVisible();
+  await expect(planner.locator(".planner-day")).toHaveCount(6);
+  for (const label of ["Local BD", "Past Clients", "Partnerships", "Marketing", "Follow-ups", "Publish Blog", "Social Post", "Reel / Short", "Story"]) await expect(planner.getByText(label, { exact: true }).first()).toBeVisible();
+  for (const post of activities) await expect(planner.locator(`[data-view-content="${post.id}"]`)).toHaveCount(1);
+  await planner.locator('[data-view-content="tue-blog"]').click();
+  await expect(page.getByRole("heading", { name: "Tuesday blog" })).toBeVisible();
+  await expect(page.locator(".activity-readonly-modal input, .activity-readonly-modal textarea")).toHaveCount(0);
 });
 
 test("official brand marks replace placeholder letters across channels and integrations", async ({ page }) => {
