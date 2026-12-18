@@ -2,7 +2,7 @@ import "./social.css";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { CONTENT_CATEGORIES, MARKETING_CHANNELS, POST_FORMATS, UI_KEY } from "./config.js";
-import { applyBlogJobs, approveAll, approveChannel, bdOccurrencesBetween, canSchedule, canScheduleChannel, completeBdOccurrence, createBackup, createPost, deleteAsset, deleteBdOccurrence, deletePost, duplicatePost, findBdOccurrence, findPost, markBlogPublished, recordBlogPublication, recordBlogSchedule, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateBdOccurrence, updateDraft, updatePostSchedule } from "./store.js";
+import { applyBlogJobs, approveAll, approveChannel, bdOccurrencesBetween, canSchedule, canScheduleChannel, completeBdOccurrence, createBackup, createPost, deleteAsset, deleteBdOccurrence, deletePost, duplicatePost, findBdOccurrence, findPost, markBlogPublished, recordBlogPublication, recordBlogSchedule, regenerateAsset, regenerateDraft, restoreBackup, save, scheduleChannel, schedulePost, state, updateAsset, updateBdOccurrence, updateDraft, updatePost, updatePostSchedule } from "./store.js";
 
 const app = document.querySelector("#app");
 const overlay = document.querySelector("#overlay");
@@ -160,11 +160,29 @@ function attentionFor(post) {
   return items;
 }
 const bdStatus = (activity) => activity.completed ? "Completed" : "Planned";
+const CALENDAR_ACTIVITY_TYPES = [
+  { key: "local", label: "Local BD" },
+  { key: "past-clients", label: "Past Clients" },
+  { key: "partnerships", label: "Partnerships" },
+  { key: "marketing", label: "Marketing" },
+  { key: "follow-ups", label: "Follow-ups" },
+  { key: "events", label: "Events" },
+  { key: "content", label: "Content" },
+];
+const contentActivityType = () => CALENDAR_ACTIVITY_TYPES.at(-1);
+function bdActivityType(activity) {
+  const title = String(activity.title || "").toLowerCase();
+  if (/\b(event|events|networking)\b/.test(title) && !/follow[ -]?up/.test(title)) return CALENDAR_ACTIVITY_TYPES.find((type) => type.key === "events");
+  const typeByTemplate = { "local-business-development": "local", "past-clients-network": "past-clients", "partnerships-outreach": "partnerships", marketing: "marketing", "follow-ups-events": "follow-ups" };
+  const key = typeByTemplate[activity.templateId] || (title.includes("past client") ? "past-clients" : title.includes("partner") || title.includes("outreach") ? "partnerships" : title.includes("market") ? "marketing" : title.includes("follow") ? "follow-ups" : "local");
+  return CALENDAR_ACTIVITY_TYPES.find((type) => type.key === key);
+}
+const activityTypeBadge = (type, className = "activity-kind") => `<span class="${className} activity-tone-${type.key}">${type.label}</span>`;
 function bdActivityRow(activity) {
-  return `<button class="activity-row ${activity.completed ? "completed" : ""}" data-open-bd="${activity.id}"><span class="activity-kind bd">BD</span><span><strong>${esc(activity.title)}</strong><small>${esc(activity.details)}</small></span><span class="activity-meta"><small>${esc(activity.time || "No time")}</small>${pill(bdStatus(activity))}</span></button>`;
+  return `<button class="activity-row ${activity.completed ? "completed" : ""}" data-view-bd="${activity.id}">${activityTypeBadge(bdActivityType(activity))}<span><strong>${esc(activity.title)}</strong><small>${esc(activity.details)}</small></span><span class="activity-meta"><small>${esc(activity.time || "No time")}</small>${pill(bdStatus(activity))}</span></button>`;
 }
 function contentActivityRow(post) {
-  return `<button class="activity-row" data-open-post="${post.id}"><span class="activity-kind content">Content</span><span><strong>${esc(post.title)}</strong><small>${esc(postType(post))}</small></span><span class="activity-meta"><small>${esc(post.time || "No time")}</small>${pill(postStatus(post))}</span></button>`;
+  return `<button class="activity-row ${post.completed ? "completed" : ""}" data-view-content="${post.id}">${activityTypeBadge(contentActivityType())}<span><strong>${esc(post.title)}</strong><small>${esc(postType(post))}</small></span><span class="activity-meta"><small>${esc(post.time || "No time")}</small>${pill(post.completed ? "Completed" : postStatus(post))}</span></button>`;
 }
 function renderOverview() {
   const posts = state.activities; const [weekStart, weekEnd] = weekRange(); const month = new Date().getMonth(); const year = new Date().getFullYear();
@@ -235,13 +253,13 @@ function renderCalendar() {
   const first = new Date(year, month, 1); const start = new Date(year, month, 1 - ((first.getDay() + 6) % 7));
   const cells = Array.from({ length: 42 }, (_, index) => { const date = new Date(start); date.setDate(start.getDate() + index); return date; });
   const visiblePosts = calendarActivityFilter === "BD" ? [] : state.activities; const visibleBd = calendarActivityFilter === "Content" ? [] : bdOccurrencesBetween(localDate(cells[0]), localDate(cells.at(-1)));
-  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><h1>Calendar</h1><p>Plan and manage BD activities, social media and Blog publishing.</p></div></div><div class="activity-filter" role="group" aria-label="Calendar activity filter">${["All", "BD", "Content"].map((name) => `<button class="chip ${calendarActivityFilter === name ? "active" : ""}" data-activity-filter="${name}">${name}</button>`).join("")}</div>
+  document.querySelector("#page").innerHTML = `<div class="page-heading"><div><h1>Calendar</h1><p>Plan and manage BD activities, social media and Blog publishing.</p></div></div><div class="calendar-controls"><div class="activity-filter" role="group" aria-label="Calendar activity filter">${["All", "BD", "Content"].map((name) => `<button class="chip ${calendarActivityFilter === name ? "active" : ""}" data-activity-filter="${name}">${name}</button>`).join("")}</div><div class="calendar-legend" aria-label="Activity colour legend">${CALENDAR_ACTIVITY_TYPES.map((type) => `<span><i class="activity-tone-${type.key}"></i>${type.label}</span>`).join("")}</div></div>
     <div class="filter-summary"><span>${visiblePosts.filter((post) => post.date >= localDate(cells[0]) && post.date <= localDate(cells.at(-1))).length + visibleBd.length} activities shown</span></div>
     <section class="card calendar-card"><div class="calendar-toolbar"><button class="button secondary compact" id="calendarToday">Today</button><span class="calendar-month-controls"><button class="icon-button" data-month="-1" aria-label="Previous month">‹</button><h2>${new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(first)}</h2><button class="icon-button" data-month="1" aria-label="Next month">›</button></span></div>
     <div class="calendar-weekdays">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => `<span>${day}</span>`).join("")}</div>
     <div class="calendar-grid">${cells.map((date) => {
-      const key = localDate(date); const dayPosts = visiblePosts.filter((post) => post.date === key); const dayBd = visibleBd.filter((activity) => activity.date === key); const markers = [...dayBd.map((activity) => `<span class="calendar-bd-marker ${activity.completed ? "completed" : ""}" title="${esc(activity.title)} · ${bdStatus(activity)}">BD</span>`), ...dayPosts.map((post) => brandIcon(post.channels[0], `calendar-brand-icon ${statusClass(postStatus(post))}`, `${post.title} · ${postStatus(post)}`))];
-      return `<button class="calendar-cell ${date.getMonth() !== month ? "outside" : ""} ${key === localDate() ? "today" : ""}" data-day="${key}"><span>${date.getDate()}</span>${markers.length ? `<span class="calendar-posts">${markers.slice(0, 3).join("")}${markers.length > 3 ? `<small>+${markers.length - 3}</small>` : ""}</span>` : ""}</button>`;
+      const key = localDate(date); const dayPosts = visiblePosts.filter((post) => post.date === key); const dayBd = visibleBd.filter((activity) => activity.date === key); const markers = [...dayBd.map((activity) => { const type = bdActivityType(activity); return `<span class="calendar-activity-label activity-tone-${type.key} ${activity.completed ? "completed" : ""}" title="${esc(activity.title)} · ${bdStatus(activity)}">${type.label}</span>`; }), ...dayPosts.map((post) => `<span class="calendar-activity-label activity-tone-content ${post.completed ? "completed" : ""}" title="${esc(post.title)} · ${post.completed ? "Completed" : postStatus(post)}">Content</span>`)];
+      return `<button class="calendar-cell ${date.getMonth() !== month ? "outside" : ""} ${key === localDate() ? "today" : ""}" data-day="${key}"><span>${date.getDate()}</span>${markers.length ? `<span class="calendar-posts">${markers.slice(0, 2).join("")}${markers.length > 2 ? `<small>+${markers.length - 2}</small>` : ""}</span>` : ""}</button>`;
     }).join("")}</div></section>`;
   document.querySelectorAll("[data-month]").forEach((button) => button.addEventListener("click", () => { calendarCursor = new Date(year, month + Number(button.dataset.month), 1); renderCalendar(); }));
   document.querySelector("#calendarToday").addEventListener("click", () => { calendarCursor = new Date(); renderCalendar(); });
@@ -251,7 +269,7 @@ function renderCalendar() {
 }
 function openDay(date, source = state.activities, bdSource = bdOccurrencesBetween(date, date)) {
   const posts = source.filter((post) => post.date === date); const bdActivities = bdSource.filter((activity) => activity.date === date); const total = posts.length + bdActivities.length;
-  showModal(`<div class="modal-header"><div><h2>${formatDate(date)}</h2><p>${total} ${total === 1 ? "activity" : "activities"} planned</p></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body">${total ? `<div class="day-post-list">${bdActivities.map((activity) => `<button data-open-bd="${activity.id}"><strong>${esc(activity.title)}</strong><span><i class="activity-kind bd">BD</i></span><small>${esc(activity.time || "No time")} · ${bdStatus(activity)}</small></button>`).join("")}${posts.map((post) => `<button data-open-post="${post.id}"><strong>${esc(post.title)}</strong><span>${post.channels.map((channel) => channelBadge(channel)).join("")}</span><small>${esc(post.time || "No time")} · ${postStatus(post)}</small></button>`).join("")}</div>` : `<p class="empty-day">No activities planned for this date.</p>`}</div><div class="modal-footer"><span></span><button class="button primary" data-generate-date="${date}">Generate content for this date</button></div>`, "modal small");
+  showModal(`<div class="modal-header"><div><h2>${formatDate(date)}</h2><p>${total} ${total === 1 ? "activity" : "activities"} planned</p></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body">${total ? `<div class="day-post-list">${bdActivities.map((activity) => `<button data-open-bd="${activity.id}"><strong>${esc(activity.title)}</strong><span>${activityTypeBadge(bdActivityType(activity))}</span><small>${esc(activity.time || "No time")} · ${bdStatus(activity)}</small></button>`).join("")}${posts.map((post) => `<button data-open-post="${post.id}"><strong>${esc(post.title)}</strong><span>${activityTypeBadge(contentActivityType())}</span><small>${esc(post.time || "No time")} · ${post.completed ? "Completed" : postStatus(post)}</small></button>`).join("")}</div>` : `<p class="empty-day">No activities planned for this date.</p>`}</div><div class="modal-footer"><span></span><button class="button primary" data-generate-date="${date}">Generate content for this date</button></div>`, "modal small");
   document.querySelector("[data-generate-date]").addEventListener("click", (event) => { const selectedDate = event.currentTarget.dataset.generateDate; closeModal(true); openGenerator(selectedDate); });
   bindCommon();
 }
@@ -263,6 +281,21 @@ function openBdActivity(id) {
   document.querySelector("#bdActivityForm").addEventListener("submit", (event) => { event.preventDefault(); const data = new FormData(event.currentTarget); updateBdOccurrence(id, { title: cleanValue(data.get("title")), details: cleanValue(data.get("details")), date: cleanValue(data.get("date")), time: cleanValue(data.get("time")) }); finish("BD activity updated for this occurrence."); });
   document.querySelector("#completeBdActivity").addEventListener("click", () => { completeBdOccurrence(id, !activity.completed); finish(activity.completed ? "BD activity marked incomplete." : "BD activity completed."); });
   document.querySelector("#deleteBdActivity").addEventListener("click", () => { if (!confirm("Delete only this occurrence? The weekly schedule will continue.")) return; deleteBdOccurrence(id); finish("BD activity occurrence deleted."); });
+}
+
+function readonlyActivityDetails({ title, eyebrow, description, date, time, status, type }) {
+  return `<div class="modal-header"><div><p class="eyebrow">${esc(eyebrow)}</p><h2>${esc(title)}</h2></div><button class="icon-button" data-close aria-label="Close">×</button></div><div class="modal-body activity-readonly"><div class="activity-readonly-type">${activityTypeBadge(type)}${pill(status)}</div>${description ? `<p>${esc(description)}</p>` : ""}<dl><div><dt>Date</dt><dd>${formatDate(date)}</dd></div><div><dt>Time</dt><dd>${esc(time || "No time")}</dd></div><div><dt>Status</dt><dd>${esc(status)}</dd></div></dl><small>Open this activity from Calendar to edit, reschedule or delete it.</small></div>`;
+}
+function openTodayBdActivity(id) {
+  const activity = findBdOccurrence(id); if (!activity) return;
+  showModal(`${readonlyActivityDetails({ title: activity.title, eyebrow: "Today's BD activity", description: activity.details, date: activity.date, time: activity.time, status: bdStatus(activity), type: bdActivityType(activity) })}<div class="modal-footer"><button class="button secondary" data-close>Close</button><button class="button primary" id="completeTodayActivity">${activity.completed ? "Mark as Incomplete" : "Mark as Completed"}</button></div>`, "modal small activity-readonly-modal");
+  document.querySelector("#completeTodayActivity").addEventListener("click", () => { completeBdOccurrence(id, !activity.completed); closeModal(true); renderRoute(); toast(activity.completed ? "Activity marked incomplete." : "Activity marked as completed."); });
+}
+function openTodayContentActivity(id) {
+  const post = findPost(id); if (!post) return;
+  const status = post.completed ? "Completed" : postStatus(post);
+  showModal(`${readonlyActivityDetails({ title: post.title, eyebrow: "Today's content activity", description: `${postType(post)} · ${post.channels.join(", ")}`, date: post.date, time: post.time, status, type: contentActivityType() })}<div class="modal-footer"><button class="button secondary" data-close>Close</button><button class="button primary" id="completeTodayActivity">${post.completed ? "Mark as Incomplete" : "Mark as Completed"}</button></div>`, "modal small activity-readonly-modal");
+  document.querySelector("#completeTodayActivity").addEventListener("click", () => { const completed = !post.completed; updatePost(id, { completed }); closeModal(true); renderRoute(); toast(completed ? "Activity marked as completed." : "Activity marked incomplete."); });
 }
 
 function openDirectBlog() {
@@ -720,6 +753,10 @@ function bindPostOpen() {
 function bindBdOpen() {
   document.querySelectorAll("[data-open-bd]:not([data-bound])").forEach((button) => { button.dataset.bound = "true"; button.addEventListener("click", () => { const id = button.dataset.openBd; closeModal(true); openBdActivity(id); }); });
 }
+function bindTodayActivityViews() {
+  document.querySelectorAll("[data-view-bd]:not([data-bound])").forEach((button) => { button.dataset.bound = "true"; button.addEventListener("click", () => openTodayBdActivity(button.dataset.viewBd)); });
+  document.querySelectorAll("[data-view-content]:not([data-bound])").forEach((button) => { button.dataset.bound = "true"; button.addEventListener("click", () => openTodayContentActivity(button.dataset.viewContent)); });
+}
 function bindCommon() {
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", () => { closeModal(); openGenerator(); }));
   document.querySelectorAll("[data-open-blog]").forEach((button) => button.addEventListener("click", () => { closeModal(); openDirectBlog(); }));
@@ -727,6 +764,7 @@ function bindCommon() {
   document.querySelectorAll("[data-metric-status]").forEach((button) => button.addEventListener("click", () => { clearFilters(); filters.status = button.dataset.metricStatus; route = "Posts"; renderShell(); }));
   bindPostOpen();
   bindBdOpen();
+  bindTodayActivityViews();
 }
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !overlay.classList.contains("hidden")) closeModal(); });
 window.addEventListener("beforeunload", (event) => { if (!postDirty) return; event.preventDefault(); event.returnValue = ""; });

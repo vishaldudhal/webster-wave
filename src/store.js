@@ -1,6 +1,6 @@
 import { CONTENT_CATEGORIES, DEFAULT_OWNER, MARKETING_CHANNELS, POST_FORMATS, STORAGE_KEY } from "./config.js";
 
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const clean = (value) => String(value ?? "").trim();
 const nowIso = () => new Date().toISOString();
@@ -74,7 +74,7 @@ export function normalizePost(post = {}, brand = DEFAULT_BRAND_GUIDELINES) {
   const legacyChannels = (post.publicationTargets || []).map((target) => target.channel); const channels = [...new Set((post.channels || legacyChannels).filter((channel) => MARKETING_CHANNELS.includes(channel)))];
   const channelDrafts = channels.map((channel) => { const saved = { ...((post.channelDrafts || []).find((draft) => draft.channel === channel) || {}) }; const legacy = (post.publicationTargets || []).find((target) => target.channel === channel); if (!saved.status && legacy?.status) saved.status = legacy.status; return draftFor(channel, post, saved, brand); });
   const legacyReferences = { links: Array.isArray(post.referenceLinks) ? post.referenceLinks.map(clean).filter(Boolean) : [], files: Array.isArray(post.referenceFiles) ? post.referenceFiles : [] };
-  return { id: post.id || uid(), kind: "content", title: clean(post.title || post.topic) || "Untitled post", topic: clean(post.topic || post.title) || "Untitled post", date: clean(post.date), time: clean(post.time), extraInstructions: clean(post.extraInstructions || post.additionalDetails), creativeReferences: post.creativeReferences || legacyReferences, contentToUse: post.contentToUse || { links: [], files: [] }, channels, channelDrafts, contentStatus: deriveStatus({ channelDrafts }), createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso() };
+  return { id: post.id || uid(), kind: "content", title: clean(post.title || post.topic) || "Untitled post", topic: clean(post.topic || post.title) || "Untitled post", date: clean(post.date), time: clean(post.time), completed: post.completed === true, extraInstructions: clean(post.extraInstructions || post.additionalDetails), creativeReferences: post.creativeReferences || legacyReferences, contentToUse: post.contentToUse || { links: [], files: [] }, channels, channelDrafts, contentStatus: deriveStatus({ channelDrafts }), createdAt: post.createdAt || nowIso(), updatedAt: post.updatedAt || nowIso() };
 }
 function initialState(profile = {}) {
   const legacyRole = clean(profile.role);

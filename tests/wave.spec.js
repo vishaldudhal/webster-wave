@@ -91,7 +91,7 @@ test("schema migration preserves real posts and adds refinement defaults", async
   });
   await page.goto("/");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
-  expect(stored.schemaVersion).toBe(19);
+  expect(stored.schemaVersion).toBe(20);
   expect(stored.activities.map((post) => post.id)).toEqual(["real"]);
   expect(stored.bdSchedule.templates.map((item) => item.title)).toEqual(["Local Business Development", "Past Clients and Existing Network", "Partnerships and Direct Outreach", "Marketing", "Follow-ups and Events & Networking"]);
   expect(stored.profile.role).toBe("Social Media Manager");
@@ -283,9 +283,19 @@ test("calendar combines recurring BD and content with occurrence-only editing", 
   await start(page, [oldPost("monday-content", "Monday content review", monday, ["LinkedIn"], "Scheduled"), oldPost("today-content", "Today's content task", shifted(0), ["X"], "Scheduled")]);
   await expect(page.getByRole("heading", { name: "Today's activities" })).toBeVisible();
   await expect(page.locator(".today-card").getByText("Today's content task", { exact: true })).toBeVisible();
+  await page.locator('.today-card [data-view-content="today-content"]').click();
+  await expect(page.getByRole("heading", { name: "Today's content task" })).toBeVisible();
+  await expect(page.getByText("Open this activity from Calendar to edit, reschedule or delete it.")).toBeVisible();
+  await expect(page.locator(".activity-readonly-modal input, .activity-readonly-modal textarea")).toHaveCount(0);
+  await page.getByRole("button", { name: "Mark as Completed" }).click();
+  await expect(page.locator('.today-card [data-view-content="today-content"]')).toHaveClass(/completed/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")).activities.find((post) => post.id === "today-content").completed)).toBe(true);
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await expect(page.getByRole("group", { name: "Calendar activity filter" })).toBeVisible();
+  const legend = page.getByLabel("Activity colour legend");
+  for (const label of ["Local BD", "Past Clients", "Partnerships", "Marketing", "Follow-ups", "Events", "Content"]) await expect(legend.getByText(label, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "BD", exact: true }).click();
+  await expect(page.locator(`[data-day="${monday}"] .calendar-activity-label`)).toHaveText("Local BD");
   await page.locator(`[data-day="${monday}"]`).click();
   await page.getByRole("button", { name: /Local Business Development/ }).click();
   await expect(page.getByText("Changes apply only to this occurrence.")).toBeVisible();
@@ -309,6 +319,7 @@ test("calendar combines recurring BD and content with occurrence-only editing", 
   expect(stored.bdSchedule.overrides[`bd:local-business-development:${monday}`]).toMatchObject({ title: "Local pipeline review", date: tuesday, time: "11:30", completed: true, deleted: true });
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Content", exact: true }).click();
+  await expect(page.locator(`[data-day="${monday}"] .calendar-activity-label`)).toHaveText("Content");
   await page.locator(`[data-day="${monday}"]`).click();
   await expect(page.getByText("Monday content review", { exact: true })).toBeVisible();
   await expect(page.getByText("Local Business Development", { exact: true })).toHaveCount(0);
