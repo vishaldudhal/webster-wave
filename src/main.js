@@ -230,6 +230,21 @@ function routineCard(task, source) {
   if (source?.kind === "content") return `<button type="button" class="${classes}" data-view-content="${source.id}" title="${esc(`${source.title} · ${completed ? "Completed" : postStatus(source)}`)}">${content}</button>`;
   return `<div class="${classes} routine-placeholder">${content}</div>`;
 }
+const BD_CATEGORY_CONTENT = [
+  { heading: "Monday \u2013 Local BD", items: ["Identify local businesses.", "Research their websites.", "Find contact details.", "Send outreach messages."] },
+  { heading: "Tuesday \u2013 Past Clients & Networking", items: ["Reach out to people met at events.", "Request reviews from local and international clients.", "Reconnect with existing clients and ask about new requirements.", "Ask past clients for referrals."] },
+  { heading: "Wednesday \u2013 Partnerships & Outreach", items: ["Identify agencies for white-label partnerships.", "Explore mutual referral opportunities.", "Connect with web development and digital marketing agencies.", "Reach out to potential partners."] },
+  { heading: "Thursday \u2013 Email & WhatsApp Marketing", items: ["Plan and run email marketing campaigns.", "Run WhatsApp marketing campaigns.", "Prepare targeted outreach campaigns."] },
+  { heading: "Friday \u2013 Follow-ups", items: ["Follow up with previously contacted prospects.", "Follow up on pending proposals and quotations.", "Reconnect with interested prospects."] },
+  { heading: "Saturday \u2013 Events & Ads Review", items: ["Review Google Ads and Meta Ads.", "Find upcoming business events and networking opportunities.", "Identify relevant events to attend."] },
+];
+function categoryCard(task, dayIndex) {
+  return `<button type="button" class="planner-card activity-tone-${task.tone}" data-bd-category="${dayIndex}" title="${esc(task.label)}">${plannerIcon(task.icon)}<span>${esc(task.label)}</span></button>`;
+}
+function openBdCategory(dayIndex) {
+  const entry = BD_CATEGORY_CONTENT[dayIndex]; if (!entry) return;
+  showModal(`<div class="modal-header"><div><p class="eyebrow">Weekly BD routine</p><h2>${esc(entry.heading)}</h2></div><button class="icon-button" data-close aria-label="Close">\u00d7</button></div><div class="modal-body"><ul class="bd-category-list">${entry.items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>`, "modal small");
+}
 function renderWeeklyPlannerSection() {
   const today = localDate();
   const days = weeklyPlannerDays().map((date, index) => {
@@ -237,7 +252,7 @@ function renderWeeklyPlannerSection() {
     const bdItems = bdOccurrencesBetween(key, key);
     const dayPosts = state.activities.filter((post) => post.date === key);
     const usedPosts = new Set(); const routine = WEEKLY_ROUTINE[index];
-    const cards = routine.tasks.map((task) => routineCard(task, routineSource(task, bdItems, dayPosts, usedPosts))).join("");
+    const cards = routine.tasks.map((task, taskIndex) => taskIndex === 0 ? categoryCard(task, index) : routineCard(task, routineSource(task, bdItems, dayPosts, usedPosts))).join("");
     const storyTask = { label: "Story", tone: "story-post", icon: "social", content: "story-post" };
     const story = routineCard(storyTask, routineSource(storyTask, bdItems, dayPosts, usedPosts));
     return `<div class="planner-day ${key === today ? "today" : ""}"><div class="planner-day-head"><strong>${routine.day}</strong></div><div class="planner-day-body">${cards}</div><div class="planner-story-slot">${story}</div></div>`;
@@ -815,6 +830,7 @@ function bindCommon() {
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", () => { closeModal(); openGenerator(); }));
   document.querySelectorAll("[data-open-blog]").forEach((button) => button.addEventListener("click", () => { closeModal(); openDirectBlog(); }));
   document.querySelectorAll("[data-route-link]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.routeLink)));
+  document.querySelectorAll("[data-bd-category]").forEach((button) => button.addEventListener("click", () => openBdCategory(Number(button.dataset.bdCategory))));
   bindPostOpen();
   bindBdOpen();
   bindTodayActivityViews();

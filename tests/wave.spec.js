@@ -137,6 +137,20 @@ test("overview weekly planner mirrors calendar-backed BD and content once", asyn
   await expect(page.locator(".activity-readonly-modal input, .activity-readonly-modal textarea")).toHaveCount(0);
 });
 
+test("weekly planner BD category cards show simple bullet lists with no calendar links", async ({ page }) => {
+  await start(page, []);
+  const planner = page.getByLabel("Monday to Saturday Weekly Planner");
+  await planner.locator('[data-bd-category="0"]').click();
+  await expect(page.getByRole("heading", { name: "Monday \u2013 Local BD" })).toBeVisible();
+  await expect(page.getByText("Identify local businesses.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Send outreach messages.", { exact: true })).toBeVisible();
+  await expect(page.locator(".modal-body a, .modal-body button[data-open-post], .modal-body button[data-open-bd]")).toHaveCount(0);
+  await page.locator("[data-close]").first().click();
+  await planner.locator('[data-bd-category="5"]').click();
+  await expect(page.getByRole("heading", { name: "Saturday \u2013 Events & Ads Review" })).toBeVisible();
+  await expect(page.getByText("Review Google Ads and Meta Ads.", { exact: true })).toBeVisible();
+});
+
 test("official brand marks replace placeholder letters across channels and integrations", async ({ page }) => {
   await start(page, [oldPost("brands", "Brand icon coverage", shifted(1), ["LinkedIn", "Instagram", "Facebook", "X", "Blog"])]);
   await page.getByRole("button", { name: "Posts", exact: true }).click();
