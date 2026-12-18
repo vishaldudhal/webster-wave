@@ -221,14 +221,8 @@ function renderWeeklyPlannerSection() {
   return `<section class="card planner-section" aria-label="Monday to Saturday Weekly Planner"><div class="card-heading"><div><p class="eyebrow">Monday – Saturday</p><h2>Weekly Planner</h2></div><button class="text-button" data-route-link="Calendar">Open Calendar</button></div><div class="weekly-planner-grid">${days}</div></section>`;
 }
 function renderOverview() {
-  const posts = state.activities; const [weekStart, weekEnd] = weekRange(); const month = new Date().getMonth(); const year = new Date().getFullYear();
+  const posts = state.activities;
   const today = localDate(); const todayContent = posts.filter((post) => post.date === today); const todayBd = bdOccurrencesBetween(today, today); const todayActivities = [...todayBd, ...todayContent].sort((a, b) => `${a.time}${a.title}`.localeCompare(`${b.time}${b.title}`));
-  const counts = [
-    ["Waiting for review", posts.filter((post) => post.contentStatus === "Ready for Review").length, "Ready for Review"],
-    ["Approved", posts.filter((post) => post.contentStatus === "Approved").length, "Approved"],
-    ["Scheduled this week", posts.filter((post) => post.contentStatus === "Scheduled" && new Date(`${post.date}T${post.time || "00:00"}`) >= weekStart && new Date(`${post.date}T${post.time || "00:00"}`) < weekEnd).length, "Scheduled"],
-    ["Published this month", posts.filter((post) => post.contentStatus === "Published" && new Date(`${post.date}T12:00:00`).getMonth() === month && new Date(`${post.date}T12:00:00`).getFullYear() === year).length, "Published"],
-  ];
   const scheduled = posts.filter((post) => post.contentStatus === "Scheduled" && !isPast(post)).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 5);
   const attention = posts.flatMap((post) => attentionFor(post).map((reason) => ({ post, reason }))).slice(0, 8);
   const byChannel = MARKETING_CHANNELS.map((channel) => [channel, posts.filter((post) => post.channels.includes(channel)).length]);
@@ -236,7 +230,6 @@ function renderOverview() {
   document.querySelector("#page").innerHTML = `<div class="page-heading"><div><p class="eyebrow">Publishing overview</p><h1>Good ${new Date().getHours() < 12 ? "morning" : "afternoon"}, ${esc(state.profile.name.split(" ")[0])}</h1><p>See what is ready, what is scheduled and what needs attention.</p></div></div>
     <section class="card today-card"><div class="card-heading"><div><p class="eyebrow">${formatDate(today)}</p><h2>Today's activities</h2></div><button class="text-button" data-route-link="Calendar">View calendar</button></div>${todayActivities.length ? `<div class="today-activity-list">${todayActivities.map((item) => item.kind === "bd" ? bdActivityRow(item) : contentActivityRow(item)).join("")}</div>` : `<div class="success-state"><span>✓</span><div><strong>No activities today</strong><p>Your BD routine and scheduled content will appear here.</p></div></div>`}</section>
     ${renderWeeklyPlannerSection()}
-    <section class="metric-grid">${counts.map(([label, count, status]) => `<button class="metric-card" data-metric-status="${status}"><span>${label}</span><strong>${count}</strong></button>`).join("")}</section>
     <div class="overview-grid"><section class="card"><div class="card-heading"><div><h2>Upcoming posts</h2></div><button class="text-button" data-route-link="Calendar">View calendar</button></div>
       ${scheduled.length ? `<div class="list">${scheduled.map((post) => postRow(post)).join("")}</div>` : emptyState("Nothing scheduled yet", "Approved posts will appear here once they are scheduled.")}</section>
       <section class="card"><div class="card-heading"><div><p class="eyebrow">Action queue</p><h2>Needs attention</h2></div></div>
@@ -798,7 +791,6 @@ function bindCommon() {
   document.querySelectorAll("[data-open-generator]").forEach((button) => button.addEventListener("click", () => { closeModal(); openGenerator(); }));
   document.querySelectorAll("[data-open-blog]").forEach((button) => button.addEventListener("click", () => { closeModal(); openDirectBlog(); }));
   document.querySelectorAll("[data-route-link]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.routeLink)));
-  document.querySelectorAll("[data-metric-status]").forEach((button) => button.addEventListener("click", () => { clearFilters(); filters.status = button.dataset.metricStatus; route = "Posts"; renderShell(); }));
   bindPostOpen();
   bindBdOpen();
   bindTodayActivityViews();

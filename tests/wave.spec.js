@@ -101,14 +101,12 @@ test("schema migration preserves real posts and adds refinement defaults", async
   expect(stored.settings.notificationSuccess).toBe(true);
 });
 
-test("overview metrics filter posts and quick actions remain compact", async ({ page }) => {
+test("overview removes publishing metrics while post quick actions remain compact", async ({ page }) => {
   await start(page, [oldPost("review", "Review this complete title without truncation", shifted(1), ["LinkedIn"]), oldPost("approved", "Approved post", shifted(2), ["Instagram"], "Approved")]);
-  await expect(page.getByRole("button", { name: /Waiting for review 1/ })).toBeVisible();
-  await page.getByRole("button", { name: /Waiting for review 1/ }).click();
-  await expect(page.locator('[data-filter-key="status"]')).toHaveValue("Ready for Review");
-  await expect(page.locator("#resultCount")).toHaveText("1 post");
+  await expect(page.locator(".metric-grid, .metric-card")).toHaveCount(0);
+  await page.getByRole("button", { name: "Posts", exact: true }).click();
   await expect(page.getByText("Review this complete title without truncation", { exact: true })).toBeVisible();
-  await page.locator(".quick-menu summary").click();
+  await page.locator(".post-row").filter({ hasText: "Review this complete title without truncation" }).locator(".quick-menu summary").click();
   await page.getByRole("button", { name: "Duplicate" }).click();
   await expect(page.getByRole("heading", { name: /copy/ })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("growth30.planner.v1")));
