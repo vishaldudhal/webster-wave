@@ -190,6 +190,11 @@ function plannerIcon(key) {
     blog: '<path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm9 0v5h4M8 13h8M8 17h5"/>',
     social: '<circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="m8.1 10.6 7.6-4.5M8.1 13.4l7.6 4.5"/>',
     reel: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m17.5 10 4-2.5v9l-4-2.5"/>',
+    research: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+    create: '<path d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 0-4H12a1.5 1.5 0 0 1 0-3h3a6 6 0 0 0 0-12h-3Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="9" cy="6.5" r="1"/>',
+    email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+    video: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M10 14l4 2-4 2Z"/>',
+    ads: '<path d="m4 13 2-7h12l2 7M6 13h12v7H6zM9 16h6"/>',
   };
   return `<svg class="planner-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key] || ""}</svg>`;
 }
@@ -203,22 +208,41 @@ function weeklyPlannerDays() {
   const [weekStart] = weekRange();
   return Array.from({ length: 6 }, (_, index) => { const date = new Date(weekStart); date.setDate(weekStart.getDate() + index); return date; });
 }
-function plannerCard(label, toneKey, iconKey, completed, dataAttr, title) {
-  return `<button type="button" class="planner-card activity-tone-${toneKey} ${completed ? "completed" : ""}" ${dataAttr} title="${esc(title)}">${plannerIcon(iconKey)}<span>${esc(label)}</span></button>`;
+const WEEKLY_ROUTINE = [
+  { day: "Mon", tasks: [{ label: "Local BD", tone: "local", icon: "bd", bd: "local" }, { label: "Research & Planning", tone: "research", icon: "research" }] },
+  { day: "Tue", tasks: [{ label: "Past Clients & Network", tone: "past-clients", icon: "bd", bd: "past-clients" }, { label: "Publish Blog", tone: "blog-post", icon: "blog", content: "blog-post" }] },
+  { day: "Wed", tasks: [{ label: "Partnerships & Outreach", tone: "partnerships", icon: "bd", bd: "partnerships" }, { label: "Content Creation", tone: "creation", icon: "create" }] },
+  { day: "Thu", tasks: [{ label: "Email & WhatsApp", tone: "email", icon: "email", bd: "marketing" }, { label: "Social Post", tone: "social-post", icon: "social", content: "social-post" }] },
+  { day: "Fri", tasks: [{ label: "Follow-ups", tone: "follow-ups", icon: "bd", bd: "follow-ups" }, { label: "Video Creation", tone: "video", icon: "video" }] },
+  { day: "Sat", tasks: [{ label: "Events & Ads Review", tone: "ads", icon: "ads" }, { label: "Reel / Short", tone: "reel-post", icon: "reel", content: "reel-post" }] },
+];
+function routineSource(task, bdItems, dayPosts, usedPosts) {
+  if (task.bd) return bdItems.find((activity) => bdActivityType(activity).key === task.bd);
+  if (!task.content) return null;
+  const post = dayPosts.find((item) => !usedPosts.has(item.id) && plannerContentType(item).key === task.content);
+  if (post) usedPosts.add(post.id);
+  return post;
+}
+function routineCard(task, source) {
+  const completed = source?.completed === true; const classes = `planner-card activity-tone-${task.tone} ${completed ? "completed" : ""}`;
+  const content = `${plannerIcon(task.icon)}<span>${esc(task.label)}</span>`;
+  if (source?.kind === "bd") return `<button type="button" class="${classes}" data-view-bd="${source.id}" title="${esc(`${source.title} · ${bdStatus(source)}`)}">${content}</button>`;
+  if (source?.kind === "content") return `<button type="button" class="${classes}" data-view-content="${source.id}" title="${esc(`${source.title} · ${completed ? "Completed" : postStatus(source)}`)}">${content}</button>`;
+  return `<div class="${classes} routine-placeholder">${content}</div>`;
 }
 function renderWeeklyPlannerSection() {
   const today = localDate();
-  const days = weeklyPlannerDays().map((date) => {
+  const days = weeklyPlannerDays().map((date, index) => {
     const key = localDate(date);
     const bdItems = bdOccurrencesBetween(key, key);
     const dayPosts = state.activities.filter((post) => post.date === key);
-    const bdCards = bdItems.map((activity) => { const type = bdActivityType(activity); return plannerCard(type.label, type.key, "bd", activity.completed, `data-view-bd="${activity.id}"`, `${activity.title} · ${bdStatus(activity)}`); }).join("");
-    const visibleContent = dayPosts.slice(0, 2);
-    const contentCards = visibleContent.map((post) => { const type = plannerContentType(post); return plannerCard(type.label, type.key, type.icon, post.completed, `data-view-content="${post.id}"`, `${post.title} · ${post.completed ? "Completed" : postStatus(post)}`); }).join("");
-    const overflow = dayPosts.length > 2 ? `<small class="planner-more">+${dayPosts.length - 2} more</small>` : "";
-    return `<div class="planner-day ${key === today ? "today" : ""}"><div class="planner-day-head"><strong>${new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}</strong><small>${date.getDate()}</small></div><div class="planner-day-body">${bdCards || `<span class="planner-empty">No BD</span>`}${contentCards || `<span class="planner-empty">No content</span>`}${overflow}</div></div>`;
+    const usedPosts = new Set(); const routine = WEEKLY_ROUTINE[index];
+    const cards = routine.tasks.map((task) => routineCard(task, routineSource(task, bdItems, dayPosts, usedPosts))).join("");
+    const storyTask = { label: "Story", tone: "story-post", icon: "social", content: "story-post" };
+    const story = routineCard(storyTask, routineSource(storyTask, bdItems, dayPosts, usedPosts));
+    return `<div class="planner-day ${key === today ? "today" : ""}"><div class="planner-day-head"><strong>${routine.day}</strong></div><div class="planner-day-body">${cards}</div><div class="planner-story-slot">${story}</div></div>`;
   }).join("");
-  return `<section class="card planner-section" aria-label="Monday to Saturday Weekly Planner"><div class="card-heading"><div><p class="eyebrow">Monday – Saturday</p><h2>Weekly Planner</h2></div><button class="text-button" data-route-link="Calendar">Open Calendar</button></div><div class="weekly-planner-grid">${days}</div></section>`;
+  return `<section class="card planner-section" aria-label="Monday to Saturday Weekly Planner"><div class="card-heading"><h2>Weekly Planner</h2><span class="planner-range">Monday – Saturday</span></div><div class="weekly-planner-grid">${days}</div></section>`;
 }
 function renderOverview() {
   const posts = state.activities;

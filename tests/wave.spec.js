@@ -129,7 +129,8 @@ test("overview weekly planner mirrors calendar-backed BD and content once", asyn
   const planner = page.getByLabel("Monday to Saturday Weekly Planner");
   await expect(planner).toBeVisible();
   await expect(planner.locator(".planner-day")).toHaveCount(6);
-  for (const label of ["Local BD", "Past Clients", "Partnerships", "Marketing", "Follow-ups", "Publish Blog", "Social Post", "Reel / Short", "Story"]) await expect(planner.getByText(label, { exact: true }).first()).toBeVisible();
+  for (const label of ["Local BD", "Research & Planning", "Past Clients & Network", "Publish Blog", "Partnerships & Outreach", "Content Creation", "Email & WhatsApp", "Social Post", "Follow-ups", "Video Creation", "Events & Ads Review", "Reel / Short"]) await expect(planner.getByText(label, { exact: true })).toBeVisible();
+  await expect(planner.getByText("Story", { exact: true })).toHaveCount(6);
   for (const post of activities) await expect(planner.locator(`[data-view-content="${post.id}"]`)).toHaveCount(1);
   await planner.locator('[data-view-content="tue-blog"]').click();
   await expect(page.getByRole("heading", { name: "Tuesday blog" })).toBeVisible();
